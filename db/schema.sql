@@ -1,5 +1,6 @@
--- Saff v3.1 fresh-install reference. Review and test on disposable Supabase DB.
--- Not an upgrade migration; no production grants or service routines supplied.
+-- Saff fresh-install reference. Do not execute this file after
+-- supabase/migrations/20261119000100_membership_foundation.sql: the objects overlap.
+-- Apply supabase/migrations in order on a disposable database instead.
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS btree_gist;
 CREATE SCHEMA saff_private;
@@ -52,7 +53,7 @@ CREATE TABLE attendance (
  member_id uuid NOT NULL REFERENCES members ON DELETE CASCADE, session_id uuid NOT NULL REFERENCES sessions,
  qiadat text NOT NULL REFERENCES qiadats, salat_occurrence_id uuid REFERENCES salat_occurrences,
  status text NOT NULL DEFAULT 'present' CHECK(status IN ('present','void')),
- checked_in_at timestamptz NOT NULL DEFAULT now(), UNIQUE(member_id,session_id)
+ checked_in_at timestamptz NOT NULL DEFAULT now(), check_in_group uuid, UNIQUE(member_id,session_id)
 );
 -- One credit per member, prayer date and prayer type, including across mosques.
 -- salat_occurrences is unique on (prayer_date, prayer); this index binds the member to that occurrence.

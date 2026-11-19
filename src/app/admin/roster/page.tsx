@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { AdminRosterClient } from '@/components/AdminRosterClient';
 import { getStaffSession } from '@/lib/services/auth';
-import { latestRosterSync } from '@/lib/store/memory';
+import { lastSuccessfulRosterSync } from '@/lib/services/roster-sync';
 
 export default async function AdminRosterPage() {
   const staff = await getStaffSession();
@@ -14,7 +14,7 @@ export default async function AdminRosterPage() {
       </main>
     );
   }
-  const last = latestRosterSync();
+  const last = lastSuccessfulRosterSync();
   return (
     <main>
       <h1 className="saff-brand" style={{ fontSize: '1.8rem' }}>

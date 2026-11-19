@@ -2,12 +2,14 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import {
+  getPresenceSigningKey,
   getStaffDevToken,
   hashToken,
   memberCookieName,
   newOpaqueToken,
   staffCookieName,
 } from '../config';
+import { readStaffSession, signStaffSession, type StaffSessionClaims } from '../staff-cookie';
 import {
   createDevice,
   findDeviceByTokenHash,
@@ -60,23 +62,13 @@ export async function clearMemberSession(): Promise<void> {
   });
 }
 
-export type StaffSession = {
-  id: string;
-  role: 'regional' | 'local' | 'organiser' | 'operator';
-  qiadatScope: string | null;
-};
+export type StaffSession = StaffSessionClaims;
 
 export async function getStaffSession(): Promise<StaffSession | null> {
   const jar = await cookies();
   const raw = jar.get(staffCookieName())?.value;
   if (!raw) return null;
-  try {
-    const parsed = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as StaffSession;
-    if (!parsed?.id || !parsed?.role) return null;
-    return parsed;
-  } catch {
-    return null;
-  }
+  return readStaffSession(raw, getPresenceSigningKey());
 }
 
 export async function loginStaffDev(token: string): Promise<boolean> {
@@ -88,7 +80,7 @@ export async function loginStaffDev(token: string): Promise<boolean> {
     qiadatScope: null,
   };
   const jar = await cookies();
-  jar.set(staffCookieName(), Buffer.from(JSON.stringify(session), 'utf8').toString('base64url'), {
+  jar.set(staffCookieName(), signStaffSession(session, getPresenceSigningKey()), {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',

@@ -1,16 +1,6 @@
 import Link from 'next/link';
-import { londonDateString } from '@/lib/periods';
+import { addCalendarDays, londonDateString, shiftPeriodAnchor } from '@/lib/periods';
 import { getLeaderboard } from '@/lib/services/release';
-
-function shiftAnchor(anchor: string, period: string, dir: -1 | 1): string {
-  const [y, m, d] = anchor.split('-').map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  if (period === 'day') dt.setUTCDate(dt.getUTCDate() + dir);
-  else if (period === 'week') dt.setUTCDate(dt.getUTCDate() + dir * 7);
-  else if (period === 'month') dt.setUTCMonth(dt.getUTCMonth() + dir);
-  else dt.setUTCFullYear(dt.getUTCFullYear() + dir);
-  return dt.toISOString().slice(0, 10);
-}
 
 export default async function LeaderboardPage({
   searchParams,
@@ -28,8 +18,9 @@ export default async function LeaderboardPage({
     : 'all';
 
   const data = getLeaderboard(period, anchor, prayer);
-  const prev = shiftAnchor(anchor, period, -1);
-  const next = shiftAnchor(anchor, period, 1);
+  const prev = shiftPeriodAnchor(anchor, period, -1);
+  const next = shiftPeriodAnchor(anchor, period, 1);
+  const shownEnd = addCalendarDays(data.end, -1);
 
   const href = (p: string, a: string, pr: string) =>
     `/leaderboard?period=${p}&anchor=${a}&prayer=${pr}`;
@@ -65,16 +56,17 @@ export default async function LeaderboardPage({
           Previous
         </Link>
         <p style={{ margin: 0, fontWeight: 600 }}>
-          {data.start} → {data.end} (exclusive end)
+          {data.start} to {shownEnd}
         </p>
         <Link className="saff-btn saff-btn-secondary" href={href(period, next, prayer)} style={{ textDecoration: 'none' }}>
           Next
         </Link>
       </div>
 
-      {data.stale && (
+      {!data.published && <p className="saff-card">Not published yet.</p>}
+      {data.published && data.stale && (
         <p className="saff-card" style={{ background: '#fff7e8', borderColor: '#e8c47f' }}>
-          This release may be stale. Showing the latest approved snapshot — not live counts.
+          This release may be stale. Showing the approved snapshot for this period — not live counts.
         </p>
       )}
       <p className="saff-muted" style={{ fontSize: '0.9rem' }}>

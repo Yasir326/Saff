@@ -2,7 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { londonDateString } from '../periods';
 import { issuePresenceToken } from '../presence';
-import { defaultTimetable, resolveCheckIn, unavailableCopy } from '../timetable';
+import { applicableSlots, defaultTimetable, resolveCheckIn, unavailableCopy } from '../timetable';
 import { getStore, getVenueBySlug, getOpenSessionForVenue } from '../store/memory';
 import type { EventKind, Prayer, SessionKind } from '../store/types';
 
@@ -85,12 +85,11 @@ export function venueCheckInView(venueSlug: string, now = new Date()) {
   const venue = getVenueBySlug(venueSlug);
   if (!venue) return null;
   const detection = resolveCheckIn(getStore().prayerSlots, venue.id, now);
-  const { token } = issuePresenceToken({ venueId: venue.id, ttlSeconds: 600 });
   return {
     venueId: venue.id,
     venueSlug: venue.slug,
     venueLabel: venue.label,
-    presenceToken: token,
+    presenceToken: null as string | null,
     available: detection.available,
     date: detection.date,
     prayers: detection.available
@@ -102,6 +101,14 @@ export function venueCheckInView(venueSlug: string, now = new Date()) {
       ? null
       : unavailableCopy(detection.next, detection.date),
   };
+}
+
+function configuredWindow(input: { venueId: string; prayer?: Prayer; startsAt: Date }): { before: number; after: number } {
+  if (!input.prayer) return { before: 30, after: 30 };
+  const date = londonDateString(input.startsAt);
+  const friday = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' }).format(input.startsAt) === 'Fri';
+  const slot = applicableSlots(getStore().prayerSlots, input.venueId, date, friday).find((item) => item.prayer === input.prayer);
+  return { before: slot?.windowBeforeMin ?? 30, after: slot?.windowAfterMin ?? 30 };
 }
 
 export function createEventSession(input: {
@@ -141,8 +148,9 @@ export function createEventSession(input: {
     salatOccurrenceId = occ.id;
   }
 
-  const opensAt = input.opensAt ?? new Date(input.startsAt.getTime() - 15 * 60_000);
-  const closesAt = input.closesAt ?? new Date(input.endsAt.getTime() + 30 * 60_000);
+  const window = configuredWindow(input);
+  const opensAt = input.opensAt ?? new Date(input.startsAt.getTime() - window.before * 60_000);
+  const closesAt = input.closesAt ?? new Date(input.startsAt.getTime() + window.after * 60_000);
 
   const session = {
     id: randomUUID(),
@@ -188,9 +196,7 @@ export function listSessions() {
     const occ = s.salatOccurrenceId
       ? store.salatOccurrences.find((o) => o.id === s.salatOccurrenceId)
       : undefined;
-    const credits = store.attendance.filter(
-      (a) => a.sessionId === s.id && a.status === 'present',
-    ).length;
+    const status = s.status;
     return {
       id: s.id,
       title: event?.title ?? '',
@@ -199,10 +205,9 @@ export function listSessions() {
       kind: s.kind,
       prayer: occ?.prayer ?? null,
       prayerDate: occ?.prayerDate ?? null,
-      status: s.status,
+      status,
       opensAt: s.opensAt,
       closesAt: s.closesAt,
-      aggregateCredits: credits,
     };
   });
 }

@@ -1,12 +1,13 @@
 import { z } from 'zod';
+import { isSyntheticMode } from '@/lib/config';
 import { genericError, privateJson, validateOrigin } from '@/lib/http';
 import { claimEnrolment, issueEnrolmentForAims } from '@/lib/services/enrol';
 
 const bodySchema = z.object({ aimsId: z.string().min(1).max(32) }).strict();
 
-/** Local stand-in for organiser enrolment. Disabled in production. */
+/** Local stand-in for organiser enrolment. Synthetic mode only. */
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === 'production') return genericError(404);
+  if (!isSyntheticMode()) return genericError(404);
   if (!validateOrigin(request)) return genericError(403);
 
   let json: unknown;

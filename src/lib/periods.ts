@@ -173,6 +173,11 @@ export function periodRange(period: PeriodKind, anchor: string): { start: string
   }
 }
 
+export function shiftPeriodAnchor(anchor: string, period: PeriodKind, direction: -1 | 1): string {
+  const range = periodRange(period, anchor);
+  return direction < 0 ? addCalendarDays(range.start, -1) : range.end;
+}
+
 export function dateInRange(date: string, start: string, end: string): boolean {
   return date >= start && date < end;
 }

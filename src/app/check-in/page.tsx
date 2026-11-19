@@ -1,4 +1,5 @@
 import { CheckInForm } from '@/components/CheckInForm';
+import { isSyntheticMode } from '@/lib/config';
 import { verifyPresenceToken } from '@/lib/presence';
 import { getStore } from '@/lib/store/memory';
 
@@ -39,7 +40,11 @@ export default async function CheckInTokenPage({
 
   return (
     <main>
-      <CheckInForm venueSlug={venue.slug} allowLocalVerify={process.env.NODE_ENV !== 'production'} />
+      <CheckInForm
+        venueSlug={venue.slug}
+        presenceToken={t}
+        allowLocalVerify={isSyntheticMode()}
+      />
     </main>
   );
 }

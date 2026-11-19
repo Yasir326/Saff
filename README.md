@@ -8,14 +8,16 @@ Starter pack / reference assets: [`saff_develoer_pack/`](saff_develoer_pack/)
 
 ## Status
 
-This repository implements Phases 1–4 of the delivery plan as a **local development application**:
+This repository is a local synthetic application moving onto PostgreSQL. It is **not** production-ready.
 
-- Next.js App Router (TypeScript)
-- In-memory store with synthetic roster (no raw AIMS persisted)
-- Check-in, device enrolment, badges, admin sessions/QR, roster sync review, released leaderboard + CSV export
-- PostgreSQL reference schema at [`db/schema.sql`](db/schema.sql) for staging/production wiring
+- Next.js App Router (TypeScript), five-prayer timetable, badge artwork and private progress
+- `SAFF_DATA_MODE=synthetic` (the local default) uses the in-memory store and `config/members.example.csv`
+- `SAFF_DATA_MODE=postgres` requires real secrets and refuses the memory store. Application repositories for that mode are not connected yet, so postgres mode fails closed instead of serving demo data
+- Membership import is review-then-apply. The scheduled job does not auto-apply a first import or a suspicious drop
+- A public venue page shows the timetable. Check-in requires the organiser's short-lived session QR
+- Leaderboards return only an approved release for the exact period and prayer
 
-It is **not** production-ready. Open decisions in §15 of the requirements (identity workflow, release thresholds, Supabase Auth MFA, Google Sheets credentials, DPIA) still need owner approval.
+Do not import a real roster or apply migrations to the linked Supabase project until the owner approves that step. Open decisions in §15 (identity workflow, release thresholds, Supabase Auth MFA, DPIA) still need owner approval.
 
 ## Quick start
 
@@ -28,7 +30,7 @@ Open [http://localhost:3000](http://localhost:3000).
 
 | Flow | How |
 | --- | --- |
-| Check-in | `/check-in/v/demo-mosque` (demo venue, open Isha session) |
+| Check-in | Open a session in admin, then scan its QR. `/check-in/v/demo-mosque` shows the time only |
 | Staff admin | `/admin` → token `saff-dev-staff` |
 | Enrol a device | Admin → Events → Assisted enrolment with synthetic AIMS e.g. `000001` → claim at `/me/enrol` |
 | Leaderboard | `/leaderboard` (seeded released snapshot + suppression) |

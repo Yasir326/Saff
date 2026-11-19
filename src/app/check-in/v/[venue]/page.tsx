@@ -1,4 +1,5 @@
 import { CheckInForm } from '@/components/CheckInForm';
+import { isSyntheticMode } from '@/lib/config';
 import { getVenueBySlug } from '@/lib/store/memory';
 
 export default async function VenueCheckInPage({
@@ -24,7 +25,7 @@ export default async function VenueCheckInPage({
           Demo venue — not a live production check-in.
         </p>
       )}
-      <CheckInForm venueSlug={match.slug} allowLocalVerify={process.env.NODE_ENV !== 'production'} />
+      <CheckInForm venueSlug={match.slug} allowLocalVerify={isSyntheticMode()} />
     </main>
   );
 }

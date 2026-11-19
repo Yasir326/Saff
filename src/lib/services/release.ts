@@ -1,11 +1,11 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { periodRange, type PeriodKind, londonDateString } from '../periods';
+import { periodRange, type PeriodKind, londonDateString, londonLocalToUtc } from '../periods';
 import type { Prayer } from '../timetable';
 
 type PrayerFilter = 'all' | Prayer;
 import { QIADATS } from '../qiadats';
-import { getStore, latestRelease, releaseRowsFor } from '../store/memory';
+import { getStore, releaseRowsFor } from '../store/memory';
 import type { Release, ReleaseRow } from '../store/types';
 
 const MIN_ELIGIBLE = 10;
@@ -14,22 +14,28 @@ const MIN_NON_PARTICIPANTS = 5;
 
 export function getLeaderboard(period: PeriodKind, anchor: string, prayer: PrayerFilter) {
   const store = getStore();
-  let release: Release | undefined = [...store.releases]
-    .filter((r) => r.period === period && r.prayerFilter === prayer)
-    .sort((a, b) => b.approvedAt.localeCompare(a.approvedAt))[0];
+  const range = periodRange(period, anchor);
+  const release: Release | undefined = [...store.releases]
+    .filter(
+      (item) =>
+        item.period === period &&
+        item.prayerFilter === prayer &&
+        item.startDate === range.start &&
+        item.endDate === range.end,
+    )
+    .sort((a, b) => b.revision - a.revision || b.approvedAt.localeCompare(a.approvedAt))[0];
 
-  // Fall back to any latest release of that period for demo if prayer-specific missing.
-  if (!release) release = latestRelease(period) ?? latestRelease();
   if (!release) {
     return {
+      published: false,
       period,
-      start: periodRange(period, anchor).start,
-      end: periodRange(period, anchor).end,
+      start: range.start,
+      end: range.end,
       prayer,
       releaseVersion: null,
       asOf: null,
       definitionVersion: 1,
-      stale: true,
+      stale: false,
       rows: QIADATS.map((q) => ({
         qiadat: q.slug,
         label: q.label,
@@ -45,7 +51,38 @@ export function getLeaderboard(period: PeriodKind, anchor: string, prayer: Praye
 
   const rows = releaseRowsFor(release.id);
   const bySlug = new Map(rows.map((r) => [r.qiadat, r]));
+  const mapped = QIADATS.map((q) => {
+    const r = bySlug.get(q.slug);
+    if (!r || r.suppressed) {
+      return {
+        qiadat: q.slug,
+        label: q.label,
+        eligible: null,
+        participants: null,
+        credits: null,
+        rate: null,
+        rank: null,
+        suppressed: true,
+      };
+    }
+    return {
+      qiadat: q.slug,
+      label: q.label,
+      eligible: r.eligible,
+      participants: r.participants,
+      credits: r.credits,
+      rate: r.rate,
+      rank: r.rank,
+      suppressed: false,
+    };
+  });
+  mapped.sort((a, b) => {
+    if (a.suppressed !== b.suppressed) return a.suppressed ? 1 : -1;
+    if (!a.suppressed && a.rank !== b.rank) return (a.rank ?? 0) - (b.rank ?? 0);
+    return a.label.localeCompare(b.label);
+  });
   return {
+    published: true,
     period: release.period,
     start: release.startDate,
     end: release.endDate,
@@ -54,31 +91,7 @@ export function getLeaderboard(period: PeriodKind, anchor: string, prayer: Praye
     asOf: release.asOf,
     definitionVersion: release.definitionVersion,
     stale: Date.now() - Date.parse(release.asOf) > 48 * 3600_000,
-    rows: QIADATS.map((q) => {
-      const r = bySlug.get(q.slug);
-      if (!r || r.suppressed) {
-        return {
-          qiadat: q.slug,
-          label: q.label,
-          eligible: null,
-          participants: null,
-          credits: null,
-          rate: null,
-          rank: null,
-          suppressed: true,
-        };
-      }
-      return {
-        qiadat: q.slug,
-        label: q.label,
-        eligible: r.eligible,
-        participants: r.participants,
-        credits: r.credits,
-        rate: r.rate,
-        rank: r.rank,
-        suppressed: false,
-      };
-    }),
+    rows: mapped,
   };
 }
 
@@ -91,6 +104,8 @@ export function buildAndApproveRelease(input: {
   const anchor = input.anchor ?? londonDateString();
   const prayerFilter: PrayerFilter = input.prayerFilter ?? 'all';
   const { start, end } = periodRange(input.period, anchor);
+  const periodStart = londonLocalToUtc(start, '00:00').toISOString();
+  const periodEnd = londonLocalToUtc(end, '00:00').toISOString();
   const asOf = new Date().toISOString();
 
   type Agg = { eligible: Set<string>; participants: Set<string>; credits: number };
@@ -103,7 +118,7 @@ export function buildAndApproveRelease(input: {
     const from = mem.effectiveFrom;
     const to = mem.effectiveTo ?? '9999-12-31T00:00:00.000Z';
     // Rough overlap with period window using date strings on membership instants.
-    if (from < `${end}T00:00:00.000Z` && to > `${start}T00:00:00.000Z`) {
+    if (from < periodEnd && to > periodStart) {
       aggs.get(mem.qiadat)?.eligible.add(mem.memberId);
     }
   }

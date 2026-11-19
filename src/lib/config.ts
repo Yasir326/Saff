@@ -1,17 +1,45 @@
 import 'server-only';
 import { createHash, randomBytes } from 'node:crypto';
 
-function requireOrDev(name: string, fallback: () => string): string {
-  const value = process.env[name];
-  if (value && value.length > 0) return value;
-  if (process.env.NODE_ENV === 'production' && process.env.SAFF_ALLOW_DEV_SECRETS !== '1') {
-    throw new Error(`Missing required secret: ${name}`);
+export type DataMode = 'synthetic' | 'postgres';
+
+export function dataMode(): DataMode {
+  const raw = process.env.SAFF_DATA_MODE?.trim() || 'synthetic';
+  if (raw !== 'synthetic' && raw !== 'postgres') {
+    throw new Error('SAFF_DATA_MODE must be synthetic or postgres');
   }
-  return fallback();
+  return raw;
 }
 
-function stableDevSecret(seed: string, bytes = 32): Buffer {
-  return createHash('sha256').update(`saff-dev:${seed}`).digest().subarray(0, bytes);
+export function isSyntheticMode(): boolean {
+  return dataMode() === 'synthetic';
+}
+
+function requireSecret(name: string): string {
+  const value = process.env[name]?.trim();
+  if (!value) throw new Error(`Missing required secret: ${name}`);
+  return value;
+}
+
+/** Real-data mode never invents keys. Synthetic mode may use local demo secrets. */
+export function assertRuntimeConfig(): void {
+  if (process.env.NEXT_PHASE === 'phase-production-build') return;
+  if (process.env.NODE_ENV === 'production' && dataMode() !== 'postgres') {
+    throw new Error('Production requires SAFF_DATA_MODE=postgres');
+  }
+  if (dataMode() !== 'postgres') return;
+  requireSecret('DATABASE_URL');
+  for (const name of ['AIMS_HMAC_KEY_BASE64', 'PRESENCE_TOKEN_SIGNING_KEY_BASE64'] as const) {
+    const secret = Buffer.from(requireSecret(name), 'base64');
+    if (secret.length < 32) throw new Error(`${name} too short`);
+  }
+  requireSecret('CRON_SECRET');
+  const base = requireSecret('APP_BASE_URL');
+  if (!base.startsWith('https://')) throw new Error('APP_BASE_URL must use https');
+}
+
+function stableDevSecret(seed: string): Buffer {
+  return createHash('sha256').update(`saff-dev:${seed}`).digest();
 }
 
 export function getAimsHmacKey(): { secret: Buffer; version: number } {
@@ -22,6 +50,7 @@ export function getAimsHmacKey(): { secret: Buffer; version: number } {
     if (secret.length < 32) throw new Error('AIMS_HMAC_KEY_BASE64 too short');
     return { secret, version };
   }
+  if (!isSyntheticMode()) throw new Error('Missing required secret: AIMS_HMAC_KEY_BASE64');
   return { secret: stableDevSecret('aims-hmac'), version };
 }
 
@@ -32,11 +61,15 @@ export function getPresenceSigningKey(): Buffer {
     if (secret.length < 32) throw new Error('PRESENCE_TOKEN_SIGNING_KEY_BASE64 too short');
     return secret;
   }
+  if (!isSyntheticMode()) throw new Error('Missing required secret: PRESENCE_TOKEN_SIGNING_KEY_BASE64');
   return stableDevSecret('presence-token');
 }
 
 export function getCronSecret(): string {
-  return requireOrDev('CRON_SECRET', () => 'dev-cron-secret-not-for-production');
+  const value = process.env.CRON_SECRET?.trim();
+  if (value) return value;
+  if (!isSyntheticMode()) throw new Error('Missing required secret: CRON_SECRET');
+  return 'dev-cron-secret-not-for-production';
 }
 
 export function getAppBaseUrl(): string {
@@ -44,7 +77,12 @@ export function getAppBaseUrl(): string {
 }
 
 export function getStaffDevToken(): string | null {
-  return process.env.STAFF_DEV_TOKEN ?? (process.env.NODE_ENV === 'production' ? null : 'saff-dev-staff');
+  if (!isSyntheticMode() || process.env.NODE_ENV === 'production') return null;
+  return process.env.STAFF_DEV_TOKEN ?? 'saff-dev-staff';
+}
+
+export function configuredRegion(): string {
+  return process.env.SAFF_REGION?.trim() || 'North West';
 }
 
 export function memberCookieName(): string {

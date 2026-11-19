@@ -118,6 +118,9 @@ export type RosterSyncRun = {
   deactivated: number | null;
   errorCount: number | null;
   errors?: { row: number; reason: string }[];
+  snapshotHash?: string;
+  requiresApproval?: boolean;
+  records?: { digest: string; qiadat: string; version: number }[];
 };
 
 export type Release = {

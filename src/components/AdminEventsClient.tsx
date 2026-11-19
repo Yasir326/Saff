@@ -14,7 +14,6 @@ type SessionRow = {
   status: string;
   opensAt: string;
   closesAt: string;
-  aggregateCredits: number;
 };
 
 export function AdminEventsClient({
@@ -161,7 +160,6 @@ export function AdminEventsClient({
                 <th>Title</th>
                 <th>Venue</th>
                 <th>Status</th>
-                <th>Credits</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -174,7 +172,6 @@ export function AdminEventsClient({
                   </td>
                   <td>{s.venueLabel}</td>
                   <td>{s.status}</td>
-                  <td>{s.aggregateCredits}</td>
                   <td>
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
                       <button type="button" className="saff-btn saff-btn-secondary" onClick={() => openClose(s.id, 'open')}>

@@ -10,6 +10,7 @@ import {
   getPreferences,
   getStore,
   recordSalatCredits,
+  upsertAttendance,
   withMemberLock,
 } from '../store/memory';
 import { computeProgress, evaluateNewBadges } from './progress';
@@ -39,13 +40,60 @@ export function performCheckin(input: {
   if (!aims) return { error: 'bad_request' };
 
   const presence = verifyPresenceToken(input.presenceToken, { venueId: input.venueId });
-  if (!presence.ok) return { error: 'bad_request' };
+  if (!presence.ok || !presence.payload.sessionId) return { error: 'bad_request' };
 
   const store = getStore();
   const venue = store.venues.find((item) => item.id === input.venueId && item.active);
   if (!venue) return { error: 'bad_request' };
+  const session = store.sessions.find((item) => item.id === presence.payload.sessionId);
+  const event = session ? store.events.find((item) => item.id === session.eventId) : undefined;
+  if (!session || !event || event.venueId !== venue.id) return { error: 'bad_request' };
 
   const now = input.now ?? new Date();
+  const nowIso = now.toISOString();
+  if (session.status !== 'open' || session.opensAt > nowIso || nowIso >= session.closesAt) {
+    return { error: 'conflict' };
+  }
+
+  if (session.kind !== 'salat') {
+    if (!input.verifiedMemberId) return { verified: false, status: 'verification_required' };
+    const { secret, version } = getAimsHmacKey();
+    const digestHex = digestAimsHex(aims, secret, version);
+    const member = findMemberByDigest(digestHex, version);
+    if (!member || member.id !== input.verifiedMemberId) return { verified: false, status: 'verification_required' };
+    if (!activeMembershipAt(member.id, session.startsAt)) return { verified: false, status: 'verification_required' };
+    try {
+      return withMemberLock(member.id, () => {
+        const saved = upsertAttendance({
+          memberId: member.id,
+          sessionId: session.id,
+          qiadat: '',
+          salatOccurrenceId: null,
+          checkInGroup: session.id,
+        });
+        const qualified = saved.inserted ? evaluateNewBadges(member.id) : [];
+        const newBadges = saved.inserted ? awardBadges(member.id, qualified) : [];
+        const pref = getPreferences(member.id);
+        return {
+          verified: true as const,
+          status: saved.inserted ? ('checked_in' as const) : ('already_recorded' as const),
+          progress: computeProgress(member.id, now),
+          newBadges,
+          celebrationsEnabled: pref.celebrationsEnabled,
+          prayers: [],
+          labels: [event.title],
+          creditsAdded: 0,
+        };
+      });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      if (message === 'lock_busy' || message === 'no_membership' || message === 'session_unavailable') {
+        return { error: 'conflict' };
+      }
+      return { error: 'conflict' };
+    }
+  }
+
   const detection = resolveCheckIn(store.prayerSlots, venue.id, now);
   if (!detection.available) {
     return {
@@ -53,6 +101,12 @@ export function performCheckin(input: {
       message: unavailableCopy(detection.next, detection.date),
       next: detection.next,
     };
+  }
+  const occurrence = session.salatOccurrenceId
+    ? store.salatOccurrences.find((item) => item.id === session.salatOccurrenceId)
+    : undefined;
+  if (!occurrence || !detection.slots.some((slot) => slot.prayer === occurrence.prayer)) {
+    return { error: 'conflict' };
   }
 
   if (!input.verifiedMemberId) {
@@ -66,7 +120,6 @@ export function performCheckin(input: {
     return { verified: false, status: 'verification_required' };
   }
 
-  const nowIso = now.toISOString();
   if (!activeMembershipAt(member.id, nowIso)) {
     return { verified: false, status: 'verification_required' };
   }

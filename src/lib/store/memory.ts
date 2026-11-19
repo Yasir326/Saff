@@ -1,8 +1,9 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { digestAimsHex } from '../aims';
-import { getAimsHmacKey } from '../config';
-import { londonDateString, londonLocalToUtc } from '../periods';
+import { dataMode, getAimsHmacKey } from '../config';
+import { londonDateString, londonLocalToUtc, weekRange } from '../periods';
+import { applicableSlots } from '../timetable';
 import { QIADATS } from '../qiadats';
 import { defaultTimetable, type Prayer } from '../timetable';
 import type {
@@ -100,19 +101,18 @@ function seed(state: StoreState) {
   }
 
   // Seed a published leaderboard release so /leaderboard works out of the box.
+  const week = weekRange(today);
   const release: Release = {
     id: randomUUID(),
     period: 'week',
-    startDate: today,
-    endDate: today, // replaced below after period calc-like values
+    startDate: week.start,
+    endDate: week.end,
     prayerFilter: 'all',
     asOf: now.toISOString(),
     definitionVersion: 1,
     revision: 1,
     approvedAt: now.toISOString(),
   };
-  // Approximate week window for seed display
-  release.endDate = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10);
   state.releases.push(release);
 
   const seedRows: ReleaseRow[] = QIADATS.map((q, i) => {
@@ -191,6 +191,9 @@ function seed(state: StoreState) {
 }
 
 export function getStore(): StoreState {
+  if (dataMode() === 'postgres') {
+    throw new Error('Memory store is disabled when SAFF_DATA_MODE=postgres');
+  }
   const g = globalThis as unknown as GlobalStore;
   if (!g.__saffStore) {
     const state = emptyState();
@@ -320,6 +323,11 @@ function ensureSalatSession(venueId: string, occurrenceId: string, prayer: Praye
   if (existing) return existing;
 
   const starts = londonLocalToUtc(date, time);
+  const friday = new Date(`${date}T12:00:00Z`);
+  const isFriday = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' }).format(friday) === 'Fri';
+  const slot = applicableSlots(store.prayerSlots, venueId, date, isFriday).find((item) => item.prayer === prayer);
+  const before = slot?.windowBeforeMin ?? 30;
+  const after = slot?.windowAfterMin ?? 30;
   const event = {
     id: randomUUID(),
     venueId,
@@ -333,9 +341,9 @@ function ensureSalatSession(venueId: string, occurrenceId: string, prayer: Praye
     kind: 'salat',
     salatOccurrenceId: occurrenceId,
     startsAt: starts.toISOString(),
-    endsAt: new Date(starts.getTime() + 30 * 60_000).toISOString(),
-    opensAt: new Date(starts.getTime() - 30 * 60_000).toISOString(),
-    closesAt: new Date(starts.getTime() + 30 * 60_000).toISOString(),
+    endsAt: new Date(starts.getTime() + after * 60_000).toISOString(),
+    opensAt: new Date(starts.getTime() - before * 60_000).toISOString(),
+    closesAt: new Date(starts.getTime() + after * 60_000).toISOString(),
     status: 'open',
   };
   store.sessions.push(session);
@@ -355,38 +363,49 @@ export function recordSalatCredits(input: {
   const existing: Attendance[] = [];
   const nowIso = new Date().toISOString();
 
-  for (const prayer of input.prayers) {
-    let occurrence = store.salatOccurrences.find(
-      (item) => item.prayerDate === input.date && item.prayer === prayer.prayer,
-    );
-    if (!occurrence) {
-      occurrence = { id: randomUUID(), prayerDate: input.date, prayer: prayer.prayer };
-      store.salatOccurrences.push(occurrence);
+  try {
+    for (const prayer of input.prayers) {
+      let occurrence = store.salatOccurrences.find(
+        (item) => item.prayerDate === input.date && item.prayer === prayer.prayer,
+      );
+      if (!occurrence) {
+        occurrence = { id: randomUUID(), prayerDate: input.date, prayer: prayer.prayer };
+        store.salatOccurrences.push(occurrence);
+      }
+      const prior = store.attendance.find(
+        (item) => item.memberId === input.memberId && item.salatOccurrenceId === occurrence.id,
+      );
+      if (prior) {
+        existing.push(prior);
+        continue;
+      }
+      const at = londonLocalToUtc(input.date, prayer.time);
+      const membership = activeMembershipAt(input.memberId, at.toISOString());
+      if (!membership) throw new Error('no_membership');
+      const session = ensureSalatSession(input.venueId, occurrence.id, prayer.prayer, input.date, prayer.time);
+      if (session.status !== 'open' || session.opensAt > nowIso || nowIso >= session.closesAt) {
+        throw new Error('session_unavailable');
+      }
+      const row: Attendance = {
+        id: randomUUID(),
+        receipt: randomUUID(),
+        memberId: input.memberId,
+        sessionId: session.id,
+        qiadat: membership.qiadat,
+        salatOccurrenceId: occurrence.id,
+        status: 'present',
+        checkedInAt: nowIso,
+        checkInGroup: group,
+      };
+      store.attendance.push(row);
+      inserted.push(row);
     }
-    const prior = store.attendance.find(
-      (item) => item.memberId === input.memberId && item.salatOccurrenceId === occurrence!.id,
-    );
-    if (prior) {
-      existing.push(prior);
-      continue;
+  } catch (error) {
+    for (const row of inserted) {
+      const index = store.attendance.indexOf(row);
+      if (index >= 0) store.attendance.splice(index, 1);
     }
-    const at = londonLocalToUtc(input.date, prayer.time);
-    const membership = activeMembershipAt(input.memberId, at.toISOString());
-    if (!membership) throw new Error('no_membership');
-    const session = ensureSalatSession(input.venueId, occurrence.id, prayer.prayer, input.date, prayer.time);
-    const row: Attendance = {
-      id: randomUUID(),
-      receipt: randomUUID(),
-      memberId: input.memberId,
-      sessionId: session.id,
-      qiadat: membership.qiadat,
-      salatOccurrenceId: occurrence.id,
-      status: 'present',
-      checkedInAt: nowIso,
-      checkInGroup: group,
-    };
-    store.attendance.push(row);
-    inserted.push(row);
+    throw error;
   }
   return { inserted, existing };
 }

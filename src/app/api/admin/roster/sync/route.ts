@@ -2,30 +2,42 @@ import { z } from 'zod';
 import { genericError, privateJson, validateOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rate-limit';
 import { getStaffSession, requireStaff } from '@/lib/services/auth';
-import { proposeOrApplyRosterSync } from '@/lib/services/roster-sync';
+import { lastSuccessfulRosterSync, proposeOrApplyRosterSync } from '@/lib/services/roster-sync';
 import { latestRosterSync } from '@/lib/store/memory';
+import type { RosterSyncRun } from '@/lib/store/types';
 
-const bodySchema = z.object({ apply: z.boolean().default(false) }).strict();
+const bodySchema = z
+  .object({
+    apply: z.boolean().default(false),
+    approve: z.boolean().default(false),
+    runId: z.string().uuid().optional(),
+  })
+  .strict();
+
+function publicRun(run: RosterSyncRun | undefined) {
+  if (!run) return null;
+  return {
+    id: run.id,
+    status: run.status,
+    startedAt: run.startedAt,
+    finishedAt: run.finishedAt,
+    rowCount: run.rowCount,
+    added: run.added,
+    transferred: run.transferred,
+    deactivated: run.deactivated,
+    errorCount: run.errorCount,
+    errors: run.errors ?? [],
+    snapshotHash: run.snapshotHash ?? null,
+    requiresApproval: run.requiresApproval ?? false,
+  };
+}
 
 export async function GET() {
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'operator'])) return genericError(403);
-  const last = latestRosterSync();
   return privateJson({
-    last: last
-      ? {
-          id: last.id,
-          status: last.status,
-          startedAt: last.startedAt,
-          finishedAt: last.finishedAt,
-          rowCount: last.rowCount,
-          added: last.added,
-          transferred: last.transferred,
-          deactivated: last.deactivated,
-          errorCount: last.errorCount,
-          errors: last.errors,
-        }
-      : null,
+    last: publicRun(lastSuccessfulRosterSync()),
+    latest: publicRun(latestRosterSync()),
   });
 }
 
@@ -50,22 +62,30 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
 
-  const result = await proposeOrApplyRosterSync({
-    apply: parsed.data.apply,
-    actorId: staff.id,
-  });
+  let result;
+  try {
+    result = await proposeOrApplyRosterSync({
+      apply: parsed.data.apply,
+      approve: parsed.data.approve,
+      runId: parsed.data.runId,
+      actorId: null,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'roster_busy') return genericError(409);
+    return genericError(400);
+  }
 
   return privateJson({
-    run: {
-      id: result.run.id,
-      status: result.run.status,
-      rowCount: result.run.rowCount,
-      added: result.run.added,
-      transferred: result.run.transferred,
-      deactivated: result.run.deactivated,
-      errorCount: result.run.errorCount,
-      errors: result.run.errors,
-    },
-    proposed: result.proposed ?? null,
+    run: publicRun(result.run),
+    proposed: result.run.status === 'review'
+      ? {
+          added: result.run.added ?? 0,
+          transferred: result.run.transferred ?? 0,
+          deactivated: result.run.deactivated ?? 0,
+          rowCount: result.run.rowCount ?? 0,
+          requiresApproval: result.run.requiresApproval ?? false,
+          runId: result.run.id,
+        }
+      : null,
   });
 }

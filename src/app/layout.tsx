@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Fraunces, Source_Sans_3 } from 'next/font/google';
 import Link from 'next/link';
+import { assertRuntimeConfig } from '@/lib/config';
 import './globals.css';
 
 const display = Fraunces({
@@ -21,6 +22,7 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
+  assertRuntimeConfig();
   return (
     <html lang="en-GB" className={`${display.variable} ${sans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">

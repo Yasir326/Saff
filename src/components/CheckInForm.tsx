@@ -22,7 +22,7 @@ type PrayerLine = { prayer: string; label: string; time: string };
 type Context = {
   venueId: string;
   venueLabel: string;
-  presenceToken: string;
+  presenceToken: string | null;
   available: boolean;
   prayers: PrayerLine[];
   credits: number;
@@ -45,9 +45,11 @@ type CheckinResponse =
 export function CheckInForm({
   venueSlug,
   allowLocalVerify = false,
+  presenceToken,
 }: {
   venueSlug: string;
   allowLocalVerify?: boolean;
+  presenceToken?: string;
 }) {
   const [context, setContext] = useState<Context | null>(null);
   const [aimsId, setAimsId] = useState('');
@@ -58,7 +60,10 @@ export function CheckInForm({
   const [unlocked, setUnlocked] = useState<BadgeDefinition[]>([]);
 
   const loadContext = useCallback(async () => {
-    const response = await fetch(`/api/check-in/context?venue=${encodeURIComponent(venueSlug)}`, {
+    const query = presenceToken
+      ? `t=${encodeURIComponent(presenceToken)}`
+      : `venue=${encodeURIComponent(venueSlug)}`;
+    const response = await fetch(`/api/check-in/context?${query}`, {
       cache: 'no-store',
     });
     if (!response.ok) throw new Error('context');
@@ -67,7 +72,7 @@ export function CheckInForm({
     setMessage((current) =>
       current.startsWith('Check-in is currently unavailable') ? '' : current,
     );
-  }, [venueSlug]);
+  }, [presenceToken, venueSlug]);
 
   useEffect(() => {
     let ignore = false;
@@ -137,7 +142,7 @@ export function CheckInForm({
 
   async function checkIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !context?.available) return;
+    if (busy || !context?.available || !context.presenceToken) return;
     setBusy(true);
     setProgress(null);
     setUnlocked([]);
@@ -153,7 +158,7 @@ export function CheckInForm({
   }
 
   async function verifyLocally() {
-    if (busy || !aimsId.trim() || !context) return;
+    if (busy || !aimsId.trim() || !context?.presenceToken) return;
     setBusy(true);
     setMessage('');
     try {
@@ -195,6 +200,9 @@ export function CheckInForm({
           {context?.message ?? 'Checking the timetable…'}
         </p>
       )}
+      {context?.available && !context.presenceToken ? (
+        <p>This page shows the prayer time. Check-in starts from the code displayed by the organiser in the mosque.</p>
+      ) : null}
       <form onSubmit={checkIn} style={{ display: 'grid', gap: '0.85rem' }}>
         <label htmlFor="aims" style={{ fontWeight: 600 }}>
           AIMS ID
@@ -214,9 +222,9 @@ export function CheckInForm({
           pattern="[0-9]{1,32}"
           maxLength={32}
           required
-          disabled={busy || !context?.available}
+          disabled={busy || !context?.available || !context.presenceToken}
         />
-        <button className="saff-btn" type="submit" disabled={busy || !context?.available}>
+        <button className="saff-btn" type="submit" disabled={busy || !context?.available || !context.presenceToken}>
           {busy ? 'Checking in…' : 'Check in'}
         </button>
       </form>
