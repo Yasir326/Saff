@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>North West Tarbiyyat | Badge unlock preview</title>
+  <link rel="stylesheet" href="animation.css">
+  <style>
+    :root { font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; color: #f5f9fa; background: #0a1422; }
+    * {box-sizing:border-box}
+    body {min-height:100vh; margin:0; background: radial-gradient(ellipse at 80% 0%, #173e42 0%, #0a1422 46%), #0a1422}
+    .shell {max-width:1160px; margin:auto; padding:24px 24px 70px}
+    header {display:flex; justify-content:space-between; align-items:center; padding-bottom:26px; border-bottom:1px solid #ffffff18; gap:12px}
+    .brand {display:flex; gap:12px; align-items:center; font-weight:750; letter-spacing:.015em}
+    .brand-mark {display:grid; place-items:center; height:42px;width:42px;background:#2c807a26;border:1px solid #4fc3b667;border-radius:13px;color:#72ded1;font-size:22px}
+    .small-label {color:#9eb4be; font-size:.74rem; letter-spacing:.1em; text-transform:uppercase}
+    header .subtle {color:#a9bbc6; font-size:.84rem}
+    .intro {padding:54px 0 30px; max-width:740px}
+    .eyebrow2 {text-transform:uppercase; color:#6fe1cb;letter-spacing:.22em;font-size:.75rem;font-weight:750}
+    h1 {font-size:clamp(2.3rem, 5vw, 4rem); line-height:1.09; margin:15px 0; letter-spacing:-.06em}
+    .intro p {color:#b2c5cd; line-height:1.65; font-size:1.02rem; max-width:590px}
+    .controls {display:flex;gap:10px; align-items:center;flex-wrap:wrap;margin-top:22px}
+    .solid, .outline {border:1px solid #ffffff20; border-radius:11px; font:inherit; font-weight:700; min-height:44px; padding:0 16px; cursor:pointer}
+    .solid {color:#152331; border-color:#e8c583; background:linear-gradient(120deg,#eac487,#ffdfac)}
+    .outline {background:#ffffff0b;color:#e5f5f6}
+    .solid:hover,.outline:hover {filter:brightness(1.1)}
+    .solid:focus-visible,.outline:focus-visible,.badge-card:focus-visible {outline:3px solid #64c8c0;outline-offset:3px}
+    .hint {color:#90a5b2; font-size:.82rem}
+    .list-header {display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin:16px 0 18px}
+    .list-header h2 {margin:0;font-size:1.25rem}
+    .list-header span {color:#90aab7;font-size:.87rem}
+    .badge-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+    .badge-card {border:1px solid #ffffff18;border-radius:18px;padding:20px 15px;background:linear-gradient(150deg,#1a2c3b 0%,#102131 100%);color:inherit;min-height:220px;display:flex;flex-direction:column;align-items:center;gap:7px;cursor:pointer;transition:transform .2s,border-color .2s,box-shadow .2s}
+    .badge-card:hover {transform:translateY(-4px);border-color:#e5bb7455;box-shadow:0 12px 30px #0003}
+    .badge-card img {height:122px;width:122px;object-fit:contain; filter:drop-shadow(0 12px 8px #0004)}
+    .badge-card b {font-size:1.05rem}
+    .badge-card span {color:#a0b8c3;text-align:center;font-size:.82rem;max-width:250px;line-height:1.4}
+    #feedback {min-height:1.4em;color:#74dec9;margin-top:17px;font-size:.9rem}
+    .hidden {display:none!important}
+    @media(max-width:680px) {header .subtle {display:none}.shell{padding:18px 16px 50px}.intro{padding:35px 0 18px}.badge-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.badge-card{padding:14px 7px;min-height:205px}.badge-card img{height:102px;width:102px}.badge-card b{font-size:.95rem}.badge-card span{font-size:.73rem}}
+    @media(prefers-reduced-motion:reduce){.badge-card{transition:none!important}}
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="brand"><div class="brand-mark" aria-hidden="true">✦</div><div><div>North West Tarbiyyat</div><div class="small-label">Achievement System</div></div></div>
+      <div class="subtle">Interactive badge animation preview</div>
+    </header>
+    <section class="intro">
+      <div class="eyebrow2">Earned through participation</div>
+      <h1>Every step deserves<br>recognition.</h1>
+      <p>Tap a badge to preview its unlock animation. The golden badge pops into place, light rays rotate behind it, and a gentle confetti burst celebrates the milestone.</p>
+      <div class="controls">
+        <button class="solid" id="first-unlock" type="button">✦ Preview first badge</button>
+        <button class="outline" id="checkin" type="button">Simulate a check-in</button>
+        <button class="outline" id="reset" type="button">Reset demo</button>
+      </div>
+      <div class="hint">The check-in button simulates server responses for illustration. Production requires real backend verification.</div>
+      <div id="feedback" role="status" aria-live="polite"></div>
+    </section>
+    <section aria-labelledby="all-badges">
+      <div class="list-header"><h2 id="all-badges">Achievement badges</h2><span>9 milestones</span></div>
+      <div class="badge-grid" id="gallery"></div>
+    </section>
+  </main>
+  <div id="modal-root"></div>
+  <script src="demo.js"></script>
+</body>
+</html>

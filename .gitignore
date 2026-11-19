@@ -39,3 +39,7 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Google service account keys and membership exports
+saff_develoer_pack/db/saff-515211-6799a1eb379f.json
+TajneedData.csv

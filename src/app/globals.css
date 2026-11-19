@@ -1,0 +1,184 @@
+@import "tailwindcss";
+
+:root {
+  --saff-green: #103d35;
+  --saff-teal: #168578;
+  --saff-gold: #e8c47f;
+  --saff-bg: #f6f8f6;
+  --saff-ink: #172b25;
+  --saff-muted: #5a6e66;
+  --saff-card: #ffffff;
+  --saff-border: #d7e2dc;
+  --background: var(--saff-bg);
+  --foreground: var(--saff-ink);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-saff-sans);
+  --font-display: var(--font-saff-display);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  color: var(--saff-ink);
+  background:
+    radial-gradient(ellipse 80% 50% at 10% -10%, rgba(22, 133, 120, 0.12), transparent 55%),
+    radial-gradient(ellipse 60% 40% at 100% 0%, rgba(232, 196, 127, 0.18), transparent 50%),
+    linear-gradient(180deg, #eef5f1 0%, var(--saff-bg) 40%, #e8f0eb 100%);
+  font-family: var(--font-saff-sans), "Segoe UI", sans-serif;
+}
+
+a {
+  color: var(--saff-teal);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  color: var(--saff-green);
+}
+
+.saff-shell {
+  width: min(960px, 100%);
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+.saff-brand {
+  font-family: var(--font-saff-display), Georgia, serif;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--saff-green);
+}
+
+.saff-card {
+  background: color-mix(in srgb, var(--saff-card) 92%, white);
+  border: 1px solid var(--saff-border);
+  border-radius: 16px;
+  padding: 1.25rem;
+  box-shadow: 0 10px 30px rgba(16, 61, 53, 0.05);
+}
+
+.saff-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0.7rem 1.15rem;
+  border-radius: 12px;
+  border: none;
+  background: var(--saff-green);
+  color: #f7fbf9;
+  font-weight: 600;
+  font-size: 1rem;
+  cursor: pointer;
+}
+
+.saff-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.saff-btn-secondary {
+  background: transparent;
+  color: var(--saff-green);
+  border: 1px solid var(--saff-border);
+}
+
+.saff-input {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--saff-border);
+  padding: 0.75rem 0.9rem;
+  font-size: 1.05rem;
+  background: #fff;
+  color: var(--saff-ink);
+}
+
+.saff-input:focus {
+  outline: 2px solid color-mix(in srgb, var(--saff-teal) 55%, white);
+  outline-offset: 1px;
+}
+
+.saff-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.saff-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  font-size: 0.95rem;
+}
+
+.saff-muted {
+  color: var(--saff-muted);
+}
+
+.saff-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.saff-table th,
+.saff-table td {
+  text-align: left;
+  padding: 0.7rem 0.5rem;
+  border-bottom: 1px solid var(--saff-border);
+}
+
+.saff-segment {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.25rem;
+  border-radius: 12px;
+  background: #e5eeea;
+}
+
+.saff-segment a,
+.saff-segment button {
+  min-height: 40px;
+  padding: 0.4rem 0.8rem;
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  color: var(--saff-ink);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.saff-segment .active {
+  background: #fff;
+  color: var(--saff-green);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(16, 61, 53, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

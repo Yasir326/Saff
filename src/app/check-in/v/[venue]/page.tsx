@@ -1,0 +1,30 @@
+import { CheckInForm } from '@/components/CheckInForm';
+import { getVenueBySlug } from '@/lib/store/memory';
+
+export default async function VenueCheckInPage({
+  params,
+}: {
+  params: Promise<{ venue: string }>;
+}) {
+  const { venue } = await params;
+  const match = getVenueBySlug(venue);
+  if (!match) {
+    return (
+      <main className="saff-card">
+        <h1>Venue not found</h1>
+        <p>Ask an organiser for the correct check-in QR.</p>
+      </main>
+    );
+  }
+
+  return (
+    <main>
+      {match.label.includes('Demo') && (
+        <p className="saff-muted" style={{ marginBottom: '0.75rem' }}>
+          Demo venue — not a live production check-in.
+        </p>
+      )}
+      <CheckInForm venueSlug={match.slug} allowLocalVerify={process.env.NODE_ENV !== 'production'} />
+    </main>
+  );
+}

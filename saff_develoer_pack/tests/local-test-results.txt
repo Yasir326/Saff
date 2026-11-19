@@ -1,0 +1,54 @@
+TAP version 13
+# (node:1434) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 11 Qiadats and leading zeros
+ok 1 - 11 Qiadats and leading zeros
+  ---
+  duration_ms: 1.258916
+  type: 'test'
+  ...
+# Subtest: reject numeric, duplicate, unknown qiadat and extra columns
+ok 2 - reject numeric, duplicate, unknown qiadat and extra columns
+  ---
+  duration_ms: 0.253712
+  type: 'test'
+  ...
+# Subtest: duplicates and same-day distinct prayers do not add days
+ok 3 - duplicates and same-day distinct prayers do not add days
+  ---
+  duration_ms: 0.846415
+  type: 'test'
+  ...
+# Subtest: three distinct dates in seven days
+ok 4 - three distinct dates in seven days
+  ---
+  duration_ms: 0.227222
+  type: 'test'
+  ...
+# Subtest: consecutive dates over DST, five Fajr and void handling
+ok 5 - consecutive dates over DST, five Fajr and void handling
+  ---
+  duration_ms: 1.304815
+  type: 'test'
+  ...
+# Subtest: SEJ plus separate Salat and distinct Q&A
+ok 6 - SEJ plus separate Salat and distinct Q&A
+  ---
+  duration_ms: 0.251098
+  type: 'test'
+  ...
+# Subtest: three months, count ten unique, five Isha
+ok 7 - three months, count ten unique, five Isha
+  ---
+  duration_ms: 0.150256
+  type: 'test'
+  ...
+1..7
+# tests 7
+# suites 0
+# pass 7
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 114.912025
