@@ -17,7 +17,7 @@ export default async function MyBadgesPage() {
     );
   }
 
-  const earned = new Map(memberBadgeList(member.memberId).map((b) => [b.key, b]));
+  const earned = new Map((await memberBadgeList(member.memberId)).map((b) => [b.key, b]));
   const keys = Object.keys(badgeCatalog) as BadgeKey[];
 
   return (

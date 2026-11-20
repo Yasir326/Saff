@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { isSyntheticMode } from '@/lib/config';
 import { AdminLoginForm } from '@/components/AdminLoginForm';
 import { londonDateString } from '@/lib/periods';
 import { getStaffSession } from '@/lib/services/auth';
@@ -10,12 +11,12 @@ export default async function AdminPage() {
     return (
       <main className="saff-card">
         <h1 style={{ marginTop: 0 }}>Admin</h1>
-        <AdminLoginForm />
+        <AdminLoginForm mode={isSyntheticMode() ? 'synthetic' : 'postgres'} />
       </main>
     );
   }
 
-  const data = getLeaderboard('week', londonDateString(), 'all');
+  const data = await getLeaderboard('week', londonDateString(), 'all');
 
   return (
     <main>

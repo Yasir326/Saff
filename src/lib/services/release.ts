@@ -5,25 +5,16 @@ import type { Prayer } from '../timetable';
 
 type PrayerFilter = 'all' | Prayer;
 import { QIADATS } from '../qiadats';
-import { getStore, releaseRowsFor } from '../store/memory';
+import { findExactRelease, releaseRows, reportSource, saveRelease } from '../store/gateway';
 import type { Release, ReleaseRow } from '../store/types';
 
 const MIN_ELIGIBLE = 10;
 const MIN_PARTICIPANTS = 5;
 const MIN_NON_PARTICIPANTS = 5;
 
-export function getLeaderboard(period: PeriodKind, anchor: string, prayer: PrayerFilter) {
-  const store = getStore();
+export async function getLeaderboard(period: PeriodKind, anchor: string, prayer: PrayerFilter) {
   const range = periodRange(period, anchor);
-  const release: Release | undefined = [...store.releases]
-    .filter(
-      (item) =>
-        item.period === period &&
-        item.prayerFilter === prayer &&
-        item.startDate === range.start &&
-        item.endDate === range.end,
-    )
-    .sort((a, b) => b.revision - a.revision || b.approvedAt.localeCompare(a.approvedAt))[0];
+  const release = await findExactRelease(period, range.start, range.end, prayer);
 
   if (!release) {
     return {
@@ -49,7 +40,7 @@ export function getLeaderboard(period: PeriodKind, anchor: string, prayer: Praye
     };
   }
 
-  const rows = releaseRowsFor(release.id);
+  const rows = await releaseRows(release.id);
   const bySlug = new Map(rows.map((r) => [r.qiadat, r]));
   const mapped = QIADATS.map((q) => {
     const r = bySlug.get(q.slug);
@@ -95,12 +86,11 @@ export function getLeaderboard(period: PeriodKind, anchor: string, prayer: Praye
   };
 }
 
-export function buildAndApproveRelease(input: {
+export async function buildAndApproveRelease(input: {
   period: PeriodKind;
   anchor?: string;
   prayerFilter?: PrayerFilter;
 }) {
-  const store = getStore();
   const anchor = input.anchor ?? londonDateString();
   const prayerFilter: PrayerFilter = input.prayerFilter ?? 'all';
   const { start, end } = periodRange(input.period, anchor);
@@ -114,7 +104,8 @@ export function buildAndApproveRelease(input: {
     aggs.set(q.slug, { eligible: new Set(), participants: new Set(), credits: 0 });
   }
 
-  for (const mem of store.memberships) {
+  const source = await reportSource();
+  for (const mem of source.memberships) {
     const from = mem.effectiveFrom;
     const to = mem.effectiveTo ?? '9999-12-31T00:00:00.000Z';
     // Rough overlap with period window using date strings on membership instants.
@@ -123,12 +114,9 @@ export function buildAndApproveRelease(input: {
     }
   }
 
-  for (const a of store.attendance) {
-    if (a.status !== 'present' || !a.salatOccurrenceId) continue;
-    const occ = store.salatOccurrences.find((o) => o.id === a.salatOccurrenceId);
-    if (!occ) continue;
-    if (occ.prayerDate < start || occ.prayerDate >= end) continue;
-    if (prayerFilter !== 'all' && occ.prayer !== prayerFilter) continue;
+  for (const a of source.attendance) {
+    if (a.prayerDate < start || a.prayerDate >= end) continue;
+    if (prayerFilter !== 'all' && a.prayer !== prayerFilter) continue;
     const bucket = aggs.get(a.qiadat);
     if (!bucket) continue;
     if (bucket.eligible.has(a.memberId)) {
@@ -148,7 +136,7 @@ export function buildAndApproveRelease(input: {
     revision: 1,
     approvedAt: asOf,
   };
-  store.releases.push(release);
+  const rowsToSave: ReleaseRow[] = [];
 
   const computed = QIADATS.map((q) => {
     const agg = aggs.get(q.slug)!;
@@ -206,14 +194,14 @@ export function buildAndApproveRelease(input: {
           rate: c.rate,
           rank: rankMap.get(c.qiadat) ?? null,
         };
-    store.releaseRows.push(row);
+    rowsToSave.push(row);
   }
-
+  await saveRelease(release, rowsToSave);
   return release;
 }
 
-export function exportReleaseCsv(period: PeriodKind, anchor: string, prayer: PrayerFilter) {
-  const data = getLeaderboard(period, anchor, prayer);
+export async function exportReleaseCsv(period: PeriodKind, anchor: string, prayer: PrayerFilter) {
+  const data = await getLeaderboard(period, anchor, prayer);
   const header = [
     'qiadat',
     'label',

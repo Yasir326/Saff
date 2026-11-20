@@ -1,6 +1,6 @@
 import { CheckInForm } from '@/components/CheckInForm';
 import { isSyntheticMode } from '@/lib/config';
-import { getVenueBySlug } from '@/lib/store/memory';
+import { getVenueBySlug } from '@/lib/store/gateway';
 
 export default async function VenueCheckInPage({
   params,
@@ -8,7 +8,7 @@ export default async function VenueCheckInPage({
   params: Promise<{ venue: string }>;
 }) {
   const { venue } = await params;
-  const match = getVenueBySlug(venue);
+  const match = await getVenueBySlug(venue);
   if (!match) {
     return (
       <main className="saff-card">

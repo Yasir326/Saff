@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
 
-  const issued = issueEnrolmentForAims(parsed.data.aimsId, 'local-demo');
+  const issued = await issueEnrolmentForAims(parsed.data.aimsId, 'local-demo');
   if (!issued.ok) {
     return genericError(400, 'Unable to verify this device on the local demo roster.');
   }

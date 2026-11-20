@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { getVerifiedMember } from '@/lib/services/auth';
 import { computeProgress } from '@/lib/services/progress';
-import { getPreferences } from '@/lib/store/memory';
+import { getPreferences } from '@/lib/store/gateway';
 
 export default async function MePage() {
   const member = await getVerifiedMember();
@@ -17,8 +17,8 @@ export default async function MePage() {
     );
   }
 
-  const progress = computeProgress(member.memberId);
-  const pref = getPreferences(member.memberId);
+  const progress = await computeProgress(member.memberId);
+  const pref = await getPreferences(member.memberId);
 
   return (
     <main className="saff-card">

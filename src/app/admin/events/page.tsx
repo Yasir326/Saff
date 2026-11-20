@@ -20,7 +20,7 @@ export default async function AdminEventsPage() {
       <h1 className="saff-brand" style={{ fontSize: '1.8rem' }}>
         Events & sessions
       </h1>
-      <AdminEventsClient sessions={listSessions()} venues={listVenues()} />
+      <AdminEventsClient sessions={await listSessions()} venues={await listVenues()} />
     </main>
   );
 }

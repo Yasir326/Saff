@@ -13,7 +13,7 @@ const bodySchema = z
 export async function GET() {
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
-  return privateJson({ venues: listVenues() });
+  return privateJson({ venues: await listVenues() });
 }
 
 export async function POST(request: Request) {
@@ -29,8 +29,8 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
   try {
-    const venue = createVenue(parsed.data.slug, parsed.data.label);
-    touchAudit('venue.create', staff, venue.id);
+    const venue = await createVenue(parsed.data.slug, parsed.data.label);
+    await touchAudit('venue.create', staff, venue.id);
     return privateJson({ venue });
   } catch {
     return genericError(409);

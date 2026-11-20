@@ -3,7 +3,7 @@ import { genericError, privateJson, validateOrigin } from '@/lib/http';
 import { rateLimit } from '@/lib/rate-limit';
 import { getStaffSession, requireStaff } from '@/lib/services/auth';
 import { lastSuccessfulRosterSync, proposeOrApplyRosterSync } from '@/lib/services/roster-sync';
-import { latestRosterSync } from '@/lib/store/memory';
+import { latestRosterRun } from '@/lib/store/gateway';
 import type { RosterSyncRun } from '@/lib/store/types';
 
 const bodySchema = z
@@ -36,8 +36,8 @@ export async function GET() {
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'operator'])) return genericError(403);
   return privateJson({
-    last: publicRun(lastSuccessfulRosterSync()),
-    latest: publicRun(latestRosterSync()),
+    last: publicRun(await lastSuccessfulRosterSync()),
+    latest: publicRun(await latestRosterRun()),
   });
 }
 

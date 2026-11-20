@@ -13,10 +13,10 @@ export async function POST(
   if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
   const { id } = await context.params;
   try {
-    const qr = sessionQr(id);
+    const qr = await sessionQr(id);
     const url = `${getAppBaseUrl()}/check-in?t=${encodeURIComponent(qr.token)}`;
     const svg = await QRCode.toString(url, { type: 'svg', margin: 1, width: 280 });
-    touchAudit('session.qr', staff, id);
+    await touchAudit('session.qr', staff, id);
     return privateJson({ ...qr, url, svg });
   } catch {
     return genericError(404);

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { genericError, privateJson, validateOrigin } from '@/lib/http';
 import { getVerifiedMember } from '@/lib/services/auth';
-import { getPreferences } from '@/lib/store/memory';
+import { getPreferences, setCelebrations } from '@/lib/store/gateway';
 
 const bodySchema = z.object({ celebrationsEnabled: z.boolean() }).strict();
 
@@ -17,7 +17,7 @@ export async function PATCH(request: Request) {
   }
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
-  const pref = getPreferences(member.memberId);
-  pref.celebrationsEnabled = parsed.data.celebrationsEnabled;
+  await setCelebrations(member.memberId, parsed.data.celebrationsEnabled);
+  const pref = await getPreferences(member.memberId);
   return privateJson({ celebrationsEnabled: pref.celebrationsEnabled });
 }

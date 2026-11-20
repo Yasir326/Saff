@@ -11,8 +11,8 @@ export async function POST(
   if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
   const { id } = await context.params;
   try {
-    const session = setSessionStatus(id, 'closed');
-    touchAudit('session.close', staff, id);
+    const session = await setSessionStatus(id, 'closed');
+    await touchAudit('session.close', staff, id);
     return privateJson({ id: session.id, status: session.status });
   } catch {
     return genericError(404);

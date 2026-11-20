@@ -17,7 +17,7 @@ type Progress = {
   badgeCount: number;
 };
 
-type PrayerLine = { prayer: string; label: string; time: string };
+type PrayerLine = { prayer: string; label: string; time: string; opensAt?: string; closesAt?: string };
 
 type Context = {
   venueId: string;
@@ -76,14 +76,17 @@ export function CheckInForm({
 
   useEffect(() => {
     let ignore = false;
-    loadContext().catch(() => {
-      if (!ignore) setMessage('Unable to load the prayer timetable.');
-    });
+    const kick = window.setTimeout(() => {
+      void loadContext().catch(() => {
+        if (!ignore) setMessage('Unable to load the prayer timetable.');
+      });
+    }, 0);
     const timer = window.setInterval(() => {
-      loadContext().catch(() => undefined);
+      void loadContext().catch(() => undefined);
     }, 60_000);
     return () => {
       ignore = true;
+      window.clearTimeout(kick);
       window.clearInterval(timer);
     };
   }, [loadContext]);
@@ -142,7 +145,15 @@ export function CheckInForm({
 
   async function checkIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !context?.available || !context.presenceToken) return;
+    if (busy) return;
+    if (!context?.presenceToken || !context.available) {
+      setMessage(
+        context?.available
+          ? "Use the organiser's session QR to record this check-in."
+          : (context?.message ?? 'Check-in is currently unavailable.'),
+      );
+      return;
+    }
     setBusy(true);
     setProgress(null);
     setUnlocked([]);
@@ -192,8 +203,9 @@ export function CheckInForm({
       <h1 style={{ marginTop: 0, fontSize: '1.45rem' }}>{heading}</h1>
       {context?.available ? (
         <p className="saff-muted" style={{ marginTop: 0 }}>
-          Congregational time {context.prayers[0]?.time}. One check-in records {context.credits}{' '}
-          {context.credits === 1 ? 'Salat' : 'Salat'}.
+          {context.prayers[0]?.opensAt
+            ? `This check-in counts as ${context.prayers.map((prayer) => prayer.label).join(' and ')}, the closest prayer at ${context.prayers[0].time}.`
+            : `Congregational time ${context.prayers[0]?.time}. One check-in records ${context.credits} Salat.`}
         </p>
       ) : (
         <p className="saff-muted" style={{ marginTop: 0 }}>
@@ -222,9 +234,9 @@ export function CheckInForm({
           pattern="[0-9]{1,32}"
           maxLength={32}
           required
-          disabled={busy || !context?.available || !context.presenceToken}
+          disabled={busy}
         />
-        <button className="saff-btn" type="submit" disabled={busy || !context?.available || !context.presenceToken}>
+        <button className="saff-btn" type="submit" disabled={busy}>
           {busy ? 'Checking in…' : 'Check in'}
         </button>
       </form>

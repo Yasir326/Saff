@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(anchor)) return genericError(400);
   if (!['all', 'fajr', 'zuhr', 'asr', 'maghrib', 'isha'].includes(prayer)) return genericError(400);
 
-  const data = getLeaderboard(
+  const data = await getLeaderboard(
     period as 'day' | 'week' | 'month' | 'year',
     anchor,
     prayer as 'all' | 'fajr' | 'zuhr' | 'asr' | 'maghrib' | 'isha',

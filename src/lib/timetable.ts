@@ -29,6 +29,15 @@ export type NextPrayer = {
   time: string;
   label: string;
   prayer: Prayer;
+  opensAt: string;
+  closesAt: string;
+};
+
+export type DayWindow = {
+  label: string;
+  time: string;
+  opensAt: string;
+  closesAt: string;
 };
 
 export type Detection =
@@ -58,6 +67,25 @@ export function timeToMinutes(time: string): number {
   const minutes = Number(match[2]);
   if (hours > 23 || minutes > 59) throw new Error('Invalid time');
   return hours * 60 + minutes;
+}
+
+export function minutesToTime(total: number): string {
+  const wrapped = ((total % 1440) + 1440) % 1440;
+  const hours = Math.floor(wrapped / 60);
+  const minutes = wrapped % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+}
+
+/** Inclusive start and exclusive end around the congregational time. */
+export function windowBounds(slot: Pick<PrayerSlot, 'time' | 'windowBeforeMin' | 'windowAfterMin'>): {
+  opensAt: string;
+  closesAt: string;
+} {
+  const at = timeToMinutes(slot.time);
+  return {
+    opensAt: minutesToTime(at - slot.windowBeforeMin),
+    closesAt: minutesToTime(at + slot.windowAfterMin),
+  };
 }
 
 export function slotDisplayLabel(slot: Pick<PrayerSlot, 'prayer' | 'label'>): string {
@@ -97,12 +125,6 @@ export function applicableSlots(all: PrayerSlot[], venueId: string, date: string
   });
 }
 
-function inWindow(slot: PrayerSlot, minutes: number): boolean {
-  const start = timeToMinutes(slot.time) - slot.windowBeforeMin;
-  const end = timeToMinutes(slot.time) + slot.windowAfterMin;
-  return minutes >= start && minutes < end;
-}
-
 function withLabels(slots: PrayerSlot[]): ResolvedSlot[] {
   return slots
     .map((slot) => ({ ...slot, displayLabel: slotDisplayLabel(slot) }))
@@ -121,40 +143,79 @@ function expandGroup(daySlots: PrayerSlot[], active: PrayerSlot[]): PrayerSlot[]
   return [...included.values()];
 }
 
-function chooseActive(daySlots: PrayerSlot[], minutes: number): PrayerSlot[] {
-  const active = daySlots.filter((slot) => inWindow(slot, minutes));
-  if (active.length === 0) return [];
-  const groups = new Map<string, PrayerSlot[]>();
-  for (const slot of active) {
-    const key = slot.combineGroup ?? `solo:${slot.prayer}`;
-    groups.set(key, [...(groups.get(key) ?? []), slot]);
-  }
-  if (groups.size === 1) return expandGroup(daySlots, active);
-  let best: PrayerSlot[] = active;
+/** The combine-group whose congregational time is nearest to now. An equal distance uses the later prayer. */
+function closestGroup(daySlots: PrayerSlot[], minutes: number): PrayerSlot[] {
+  let best: PrayerSlot[] = [];
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const group of groups.values()) {
-    const distance = Math.min(...group.map((slot) => Math.abs(timeToMinutes(slot.time) - minutes)));
-    if (distance < bestDistance) {
-      best = group;
-      bestDistance = distance;
+  let bestTime = -1;
+  const seen = new Set<string>();
+  for (const slot of daySlots) {
+    const key = slot.combineGroup ?? `solo:${slot.prayer}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const time = timeToMinutes(slot.time);
+    const away = Math.abs(time - minutes);
+    if (away < bestDistance || (away === bestDistance && time > bestTime)) {
+      best = expandGroup(daySlots, [slot]);
+      bestDistance = away;
+      bestTime = time;
     }
   }
-  return expandGroup(daySlots, best);
+  return best;
 }
 
 function nextOnDay(daySlots: PrayerSlot[], date: string, afterMinutes: number): NextPrayer | null {
   const upcoming = [...daySlots]
-    .filter((slot) => timeToMinutes(slot.time) > afterMinutes)
-    .sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+    .filter((slot) => timeToMinutes(slot.time) - slot.windowBeforeMin > afterMinutes)
+    .sort(
+      (a, b) =>
+        timeToMinutes(a.time) - timeToMinutes(b.time) || PRAYERS.indexOf(a.prayer) - PRAYERS.indexOf(b.prayer),
+    );
   const next = upcoming[0];
   if (!next) return null;
-  return { date, time: next.time, label: slotDisplayLabel(next), prayer: next.prayer };
+  const labels = withLabels(expandGroup(daySlots, [next])).map((slot) => slot.displayLabel);
+  const bounds = windowBounds(next);
+  return {
+    date,
+    time: next.time,
+    label: labels.join(' and '),
+    prayer: next.prayer,
+    opensAt: bounds.opensAt,
+    closesAt: bounds.closesAt,
+  };
+}
+
+/** One row per check-in. Combined prayers that share a time share one window. */
+export function describeDayWindows(all: PrayerSlot[], venueId: string, now = new Date()): DayWindow[] {
+  const clock = londonClock(now);
+  const today = applicableSlots(all, venueId, clock.date, clock.isFriday);
+  const seen = new Set<string>();
+  const rows: DayWindow[] = [];
+  for (const slot of today) {
+    const key = slot.combineGroup ?? `solo:${slot.prayer}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const bounds = windowBounds(slot);
+    rows.push({
+      label: withLabels(expandGroup(today, [slot])).map((item) => item.displayLabel).join(' and '),
+      time: slot.time,
+      opensAt: bounds.opensAt,
+      closesAt: bounds.closesAt,
+    });
+  }
+  return rows.sort((a, b) => timeToMinutes(a.time) - timeToMinutes(b.time));
+}
+
+export function checkInWindowCopy(slots: ResolvedSlot[]): string {
+  const labels = slots.map((slot) => slot.displayLabel).join(' and ');
+  const counted = slots.length > 1 ? `${labels} (${slots.length} Salat)` : labels;
+  return `This check-in counts as ${counted}, the closest prayer at ${slots[0].time}.`;
 }
 
 export function resolveCheckIn(all: PrayerSlot[], venueId: string, now = new Date()): Detection {
   const clock = londonClock(now);
   const today = applicableSlots(all, venueId, clock.date, clock.isFriday);
-  const active = chooseActive(today, clock.minutes);
+  const active = closestGroup(today, clock.minutes);
   if (active.length > 0) {
     const slots = withLabels(active);
     return { available: true, date: clock.date, slots, credits: slots.length };
@@ -170,8 +231,11 @@ export function resolveCheckIn(all: PrayerSlot[], venueId: string, now = new Dat
 
 export function unavailableCopy(next: NextPrayer | null, today: string): string {
   if (!next) return 'Check-in is currently unavailable. No further prayer is scheduled.';
-  const when = next.date === today ? `at ${next.time}` : `on ${next.date} at ${next.time}`;
-  return `Check-in is currently unavailable. Next prayer: ${next.label} ${when}.`;
+  const when =
+    next.date === today
+      ? `from ${next.opensAt} until ${next.closesAt}`
+      : `on ${next.date} from ${next.opensAt} until ${next.closesAt}`;
+  return `Check-in is currently unavailable. Next window: ${next.label} ${when} (prayer at ${next.time}).`;
 }
 
 export function defaultTimetable(venueId: string, effectiveFrom = '2024-11-01'): Omit<PrayerSlot, 'id'>[] {

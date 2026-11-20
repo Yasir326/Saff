@@ -2,8 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { digestAimsHex } from '../aims';
 import { dataMode, getAimsHmacKey } from '../config';
-import { londonDateString, londonLocalToUtc, weekRange } from '../periods';
-import { applicableSlots } from '../timetable';
+import { addCalendarDays, londonDateString, londonLocalToUtc, weekRange } from '../periods';
 import { QIADATS } from '../qiadats';
 import { defaultTimetable, type Prayer } from '../timetable';
 import type {
@@ -320,14 +319,16 @@ function ensureSalatSession(venueId: string, occurrenceId: string, prayer: Praye
     const event = store.events.find((item) => item.id === session.eventId);
     return event?.venueId === venueId;
   });
-  if (existing) return existing;
+  if (existing?.status === 'open') {
+    const now = Date.now();
+    if (Date.parse(existing.opensAt) > now) existing.opensAt = new Date(now - 60_000).toISOString();
+    if (Date.parse(existing.closesAt) <= now) existing.closesAt = new Date(now + 60_000).toISOString();
+    return existing;
+  }
 
   const starts = londonLocalToUtc(date, time);
-  const friday = new Date(`${date}T12:00:00Z`);
-  const isFriday = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' }).format(friday) === 'Fri';
-  const slot = applicableSlots(store.prayerSlots, venueId, date, isFriday).find((item) => item.prayer === prayer);
-  const before = slot?.windowBeforeMin ?? 30;
-  const after = slot?.windowAfterMin ?? 30;
+  const opens = londonLocalToUtc(date, '00:00');
+  const closes = londonLocalToUtc(addCalendarDays(date, 1), '00:00');
   const event = {
     id: randomUUID(),
     venueId,
@@ -341,9 +342,9 @@ function ensureSalatSession(venueId: string, occurrenceId: string, prayer: Praye
     kind: 'salat',
     salatOccurrenceId: occurrenceId,
     startsAt: starts.toISOString(),
-    endsAt: new Date(starts.getTime() + after * 60_000).toISOString(),
-    opensAt: new Date(starts.getTime() - before * 60_000).toISOString(),
-    closesAt: new Date(starts.getTime() + after * 60_000).toISOString(),
+    endsAt: closes.toISOString(),
+    opensAt: opens.toISOString(),
+    closesAt: closes.toISOString(),
     status: 'open',
   };
   store.sessions.push(session);

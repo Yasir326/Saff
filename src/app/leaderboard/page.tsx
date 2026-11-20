@@ -17,7 +17,7 @@ export default async function LeaderboardPage({
     ? (sp.prayer as (typeof prayerOptions)[number])
     : 'all';
 
-  const data = getLeaderboard(period, anchor, prayer);
+  const data = await getLeaderboard(period, anchor, prayer);
   const prev = shiftPeriodAnchor(anchor, period, -1);
   const next = shiftPeriodAnchor(anchor, period, 1);
   const shownEnd = addCalendarDays(data.end, -1);

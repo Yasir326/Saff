@@ -1,7 +1,8 @@
 import { CheckInForm } from '@/components/CheckInForm';
+import { OpenCheckInForm } from '@/components/OpenCheckInForm';
 import { isSyntheticMode } from '@/lib/config';
 import { verifyPresenceToken } from '@/lib/presence';
-import { getStore } from '@/lib/store/memory';
+import { getVenueById } from '@/lib/store/gateway';
 
 export default async function CheckInTokenPage({
   searchParams,
@@ -11,9 +12,12 @@ export default async function CheckInTokenPage({
   const { t } = await searchParams;
   if (!t) {
     return (
-      <main className="saff-card">
-        <h1>Check-in</h1>
-        <p>Scan a mosque QR code or open a venue check-in link to continue.</p>
+      <main className="saff-card" style={{ maxWidth: 480 }}>
+        <h1 style={{ marginTop: 0, fontSize: '1.45rem' }}>Check-in</h1>
+        <p className="saff-muted" style={{ marginTop: 0 }}>
+          Scan a mosque QR code or open a venue check-in link to continue.
+        </p>
+        <OpenCheckInForm />
       </main>
     );
   }
@@ -28,7 +32,7 @@ export default async function CheckInTokenPage({
     );
   }
 
-  const venue = getStore().venues.find((item) => item.id === verified.payload.venueId);
+  const venue = await getVenueById(verified.payload.venueId);
   if (!venue) {
     return (
       <main className="saff-card">

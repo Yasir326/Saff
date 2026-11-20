@@ -1,7 +1,6 @@
-import { genericError, privateJson } from '@/lib/http';
-import { validateOrigin } from '@/lib/http';
+import { genericError, privateJson, validateOrigin } from '@/lib/http';
 import { getVerifiedMember } from '@/lib/services/auth';
-import { getStore } from '@/lib/store/memory';
+import { ackNotification } from '@/lib/store/gateway';
 
 export async function POST(
   request: Request,
@@ -11,8 +10,7 @@ export async function POST(
   const member = await getVerifiedMember();
   if (!member) return genericError(401);
   const { id } = await context.params;
-  const note = getStore().notifications.find((n) => n.id === id && n.memberId === member.memberId);
-  if (!note) return genericError(404);
-  if (!note.acknowledgedAt) note.acknowledgedAt = new Date().toISOString();
+  const ok = await ackNotification(id, member.memberId);
+  if (!ok) return genericError(404);
   return privateJson({ ok: true });
 }

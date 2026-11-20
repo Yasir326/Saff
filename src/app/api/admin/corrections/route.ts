@@ -1,8 +1,8 @@
 import { z } from 'zod';
+import { qualifyingBadges } from '@/lib/badges';
 import { genericError, privateJson, validateOrigin } from '@/lib/http';
 import { getStaffSession, requireStaff, touchAudit } from '@/lib/services/auth';
-import { getStore, awardBadges, listAttendanceFacts } from '@/lib/store/memory';
-import { qualifyingBadges } from '@/lib/badges';
+import { awardBadges, correctByReceipt, listFacts, revokeUnqualifiedBadges, withTransaction } from '@/lib/store/gateway';
 
 const bodySchema = z
   .object({
@@ -15,7 +15,6 @@ export async function POST(request: Request) {
   if (!validateOrigin(request)) return genericError(403);
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
-
   let json: unknown;
   try {
     json = await request.json();
@@ -24,31 +23,15 @@ export async function POST(request: Request) {
   }
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
-
-  const store = getStore();
-  const row = store.attendance.find((a) => a.receipt === parsed.data.receipt);
-  if (!row) return privateJson({ ok: true }); // generic acknowledgement
-
-  if (parsed.data.reasonCode === 'reinstate') {
-    row.status = 'present';
-  } else {
-    row.status = 'void';
-  }
-
-  // Recompute badges from valid rows
-  const facts = listAttendanceFacts(row.memberId);
-  const qualified = new Set(qualifyingBadges(facts));
-  for (const badge of store.badges.filter((b) => b.memberId === row.memberId)) {
-    if (!qualified.has(badge.badgeCode) && !badge.revokedAt) {
-      badge.revokedAt = new Date().toISOString();
-      for (const n of store.notifications.filter(
-        (x) => x.memberId === row.memberId && x.badgeCode === badge.badgeCode && !x.cancelledAt,
-      )) {
-        n.cancelledAt = new Date().toISOString();
-      }
-    }
-  }
-  awardBadges(row.memberId, [...qualified]);
-  touchAudit('attendance.correct', staff, row.id, parsed.data.reasonCode);
+  const corrected = await withTransaction(async () => {
+    const row = await correctByReceipt(parsed.data.receipt, parsed.data.reasonCode === 'reinstate');
+    if (!row) return null;
+    const qualified = qualifyingBadges(await listFacts(row.memberId));
+    await revokeUnqualifiedBadges(row.memberId, qualified);
+    await awardBadges(row.memberId, qualified);
+    return row;
+  });
+  if (!corrected) return privateJson({ ok: true });
+  await touchAudit('attendance.correct', staff, corrected.id, parsed.data.reasonCode);
   return privateJson({ ok: true });
 }

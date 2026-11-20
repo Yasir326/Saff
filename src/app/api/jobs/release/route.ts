@@ -25,7 +25,7 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
 
-  const release = buildAndApproveRelease({
+  const release = await buildAndApproveRelease({
     period: parsed.data.period,
     prayerFilter: parsed.data.prayerFilter,
     anchor: parsed.data.anchor,

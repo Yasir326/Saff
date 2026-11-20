@@ -14,7 +14,7 @@ export default async function AdminRosterPage() {
       </main>
     );
   }
-  const last = lastSuccessfulRosterSync();
+  const last = await lastSuccessfulRosterSync();
   return (
     <main>
       <h1 className="saff-brand" style={{ fontSize: '1.8rem' }}>

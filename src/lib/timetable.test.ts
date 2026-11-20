@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { londonLocalToUtc } from './periods';
-import { defaultTimetable, resolveCheckIn, type PrayerSlot } from './timetable';
+import { defaultTimetable, describeDayWindows, resolveCheckIn, unavailableCopy, type PrayerSlot } from './timetable';
 
 function slots(): PrayerSlot[] {
   return defaultTimetable('venue').map((slot, index) => ({ ...slot, id: `s${index}` }));
@@ -21,16 +21,49 @@ describe('prayer timetable', () => {
     expect(detection.credits).toBe(2);
   });
 
-  it('keeps the window half-open', () => {
-    expect(resolveCheckIn(rows, 'venue', at('2026-11-18', '13:00')).available).toBe(true);
-    expect(resolveCheckIn(rows, 'venue', at('2026-11-18', '14:00')).available).toBe(false);
+  it('logs a check-in at any time as the closest prayer', () => {
+    const before = resolveCheckIn(rows, 'venue', at('2026-11-18', '12:35'));
+    const after = resolveCheckIn(rows, 'venue', at('2026-11-18', '15:30'));
+    const night = resolveCheckIn(rows, 'venue', at('2026-11-18', '02:00'));
+    expect(before.available && before.slots.map((slot) => slot.prayer)).toEqual(['zuhr', 'asr']);
+    expect(after.available && after.slots.map((slot) => slot.prayer)).toEqual(['maghrib']);
+    expect(night.available && night.slots.map((slot) => slot.prayer)).toEqual(['fajr']);
   });
 
-  it('names the next prayer outside a window', () => {
-    const detection = resolveCheckIn(rows, 'venue', at('2026-11-18', '15:30'));
+  it('prefers the later prayer when two are equally close', () => {
+    const detection = resolveCheckIn(rows, 'venue', at('2026-11-18', '10:00'));
+    expect(detection.available).toBe(true);
+    if (!detection.available) return;
+    expect(detection.slots.map((slot) => slot.prayer)).toEqual(['zuhr', 'asr']);
+  });
+
+  it('credits the closer prayer when windows overlap', () => {
+    const widened = rows.map((slot) => {
+      if (slot.prayer === 'zuhr' || slot.prayer === 'asr') return { ...slot, windowAfterMin: 120 };
+      if (slot.prayer === 'maghrib') return { ...slot, windowBeforeMin: 90 };
+      return slot;
+    });
+    const detection = resolveCheckIn(widened, 'venue', at('2026-11-18', '15:10'));
+    expect(detection.available).toBe(true);
+    if (!detection.available) return;
+    expect(detection.slots.map((slot) => slot.prayer)).toEqual(['maghrib']);
+  });
+
+  it('lists one window for each check-in, including the combined midday prayers', () => {
+    expect(describeDayWindows(rows, 'venue', at('2026-11-18', '10:00'))).toEqual([
+      { label: 'Fajr', time: '06:30', opensAt: '06:00', closesAt: '07:00' },
+      { label: 'Zuhr and Asr', time: '13:30', opensAt: '13:00', closesAt: '14:00' },
+      { label: 'Maghrib', time: '16:30', opensAt: '16:00', closesAt: '17:00' },
+      { label: 'Isha', time: '20:00', opensAt: '19:30', closesAt: '20:30' },
+    ]);
+  });
+
+  it('names the next prayer when the timetable has not started', () => {
+    const detection = resolveCheckIn([], 'venue', at('2026-11-18', '15:30'));
     expect(detection.available).toBe(false);
     if (detection.available) return;
-    expect(detection.next).toMatchObject({ prayer: 'maghrib', time: '16:30', date: '2026-11-18' });
+    expect(detection.next).toBeNull();
+    expect(unavailableCopy(detection.next, detection.date)).toContain('No further prayer');
   });
 
   it('credits Friday Jummah as Zuhr together with Asr', () => {
@@ -50,7 +83,9 @@ describe('prayer timetable', () => {
       { ...currentIsha, id: 'future-isha', effectiveFrom: '2026-12-01', time: '19:15' },
     ];
     const before = resolveCheckIn(future, 'venue', at('2026-11-18', '19:20'));
-    expect(before.available).toBe(false);
+    expect(before.available).toBe(true);
+    if (!before.available) return;
+    expect(before.slots[0]).toMatchObject({ prayer: 'isha', time: '20:00' });
     const after = resolveCheckIn(future, 'venue', at('2026-12-02', '19:20'));
     expect(after.available).toBe(true);
     if (!after.available) return;

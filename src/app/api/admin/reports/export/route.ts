@@ -15,7 +15,7 @@ export async function GET(request: Request) {
   const prayer = (url.searchParams.get('prayer') ?? 'all') as 'all' | 'fajr' | 'zuhr' | 'asr' | 'maghrib' | 'isha';
   if (!['day', 'week', 'month', 'year'].includes(period)) return genericError(400);
 
-  const csv = exportReleaseCsv(period, anchor, prayer);
+  const csv = await exportReleaseCsv(period, anchor, prayer);
   return new Response(csv, {
     status: 200,
     headers: {

@@ -132,7 +132,6 @@ export function AdminEventsClient({
               type="datetime-local"
               name="startsAt"
               required
-              defaultValue={new Date(Date.now() + 5 * 60_000).toISOString().slice(0, 16)}
             />
           </label>
           <label>
@@ -142,7 +141,6 @@ export function AdminEventsClient({
               type="datetime-local"
               name="endsAt"
               required
-              defaultValue={new Date(Date.now() + 45 * 60_000).toISOString().slice(0, 16)}
             />
           </label>
           <button className="saff-btn" type="submit">

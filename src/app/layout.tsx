@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { Fraunces, Source_Sans_3 } from 'next/font/google';
 import Link from 'next/link';
-import { assertRuntimeConfig } from '@/lib/config';
+import { assertRuntimeConfig, isSyntheticMode } from '@/lib/config';
 import './globals.css';
 
 const display = Fraunces({
@@ -23,6 +23,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   assertRuntimeConfig();
+  const checkInHref = isSyntheticMode() ? '/check-in/v/demo-mosque' : '/check-in';
   return (
     <html lang="en-GB" className={`${display.variable} ${sans.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
@@ -32,7 +33,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
               Saff
             </Link>
             <nav className="saff-nav-links" aria-label="Primary">
-              <Link href="/check-in/v/demo-mosque">Check in</Link>
+              <Link href={checkInHref}>Check in</Link>
               <Link href="/me">My progress</Link>
               <Link href="/leaderboard">Leaderboard</Link>
               <Link href="/admin">Admin</Link>

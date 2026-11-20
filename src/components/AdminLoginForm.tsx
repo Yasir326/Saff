@@ -3,14 +3,16 @@
 import { useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 
-export function AdminLoginForm() {
+export function AdminLoginForm({ mode }: { mode: 'synthetic' | 'postgres' }) {
   const router = useRouter();
   const [token, setToken] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  async function onSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
     setBusy(true);
     setMessage('');
     try {
@@ -18,7 +20,7 @@ export function AdminLoginForm() {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
+        body: JSON.stringify(mode === 'synthetic' ? { token } : { email, password }),
       });
       if (!res.ok) throw new Error('fail');
       router.refresh();
@@ -31,24 +33,59 @@ export function AdminLoginForm() {
 
   return (
     <form onSubmit={onSubmit} style={{ display: 'grid', gap: '0.75rem', maxWidth: 360 }}>
-      <label htmlFor="staff-token" style={{ fontWeight: 600 }}>
-        Staff access token
-      </label>
-      <input
-        id="staff-token"
-        className="saff-input"
-        type="password"
-        value={token}
-        onChange={(e) => setToken(e.target.value)}
-        autoComplete="off"
-        required
-        disabled={busy}
-      />
+      {mode === 'synthetic' ? (
+        <>
+          <label htmlFor="staff-token" style={{ fontWeight: 600 }}>
+            Staff access token
+          </label>
+          <input
+            id="staff-token"
+            className="saff-input"
+            type="password"
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+            autoComplete="off"
+            required
+            disabled={busy}
+          />
+        </>
+      ) : (
+        <>
+          <label htmlFor="staff-email" style={{ fontWeight: 600 }}>
+            Administrator email
+          </label>
+          <input
+            id="staff-email"
+            className="saff-input"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            autoComplete="username"
+            required
+            disabled={busy}
+          />
+          <label htmlFor="staff-password" style={{ fontWeight: 600 }}>
+            Password
+          </label>
+          <input
+            id="staff-password"
+            className="saff-input"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            autoComplete="current-password"
+            required
+            disabled={busy}
+          />
+        </>
+      )}
       <button className="saff-btn" type="submit" disabled={busy}>
         Sign in
       </button>
       <p className="saff-muted" style={{ fontSize: '0.85rem', margin: 0 }}>
-        Development default: <code>saff-dev-staff</code>. Production uses Supabase Auth + MFA.
+        {mode === 'synthetic'
+          ? 'Synthetic test sign-in. This token is not accepted when the database is connected.'
+          : 'Sign in with your Supabase administrator account. A staff role is checked on the server.'}
       </p>
       <p role="status">{message}</p>
     </form>

@@ -18,7 +18,7 @@ const bodySchema = z
 export async function GET() {
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
-  return privateJson({ sessions: listSessions() });
+  return privateJson({ sessions: await listSessions() });
 }
 
 export async function POST(request: Request) {
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return genericError(400);
 
   try {
-    const created = createEventSession({
+    const created = await createEventSession({
       venueId: parsed.data.venueId,
       eventKind: parsed.data.eventKind,
       title: parsed.data.title,
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
       startsAt: new Date(parsed.data.startsAt),
       endsAt: new Date(parsed.data.endsAt),
     });
-    touchAudit('event.create', staff, created.session.id);
+    await touchAudit('event.create', staff, created.session.id);
     return privateJson({ eventId: created.event.id, sessionId: created.session.id });
   } catch {
     return genericError(400);

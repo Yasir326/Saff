@@ -19,7 +19,7 @@ export default async function AdminVenuesPage() {
       <h1 className="saff-brand" style={{ fontSize: '1.8rem' }}>
         Venues
       </h1>
-      <AdminVenuesClient venues={listVenues()} />
+      <AdminVenuesClient venues={await listVenues()} />
     </main>
   );
 }

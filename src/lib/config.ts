@@ -35,7 +35,11 @@ export function assertRuntimeConfig(): void {
   }
   requireSecret('CRON_SECRET');
   const base = requireSecret('APP_BASE_URL');
-  if (!base.startsWith('https://')) throw new Error('APP_BASE_URL must use https');
+  const localhost = base.startsWith('http://localhost') || base.startsWith('http://127.0.0.1');
+  if (process.env.NODE_ENV === 'production' && !base.startsWith('https://')) {
+    throw new Error('APP_BASE_URL must use https');
+  }
+  if (!base.startsWith('https://') && !localhost) throw new Error('APP_BASE_URL must use https');
 }
 
 function stableDevSecret(seed: string): Buffer {

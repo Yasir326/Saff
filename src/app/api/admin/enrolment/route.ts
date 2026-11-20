@@ -28,9 +28,8 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
 
-  const issued = issueEnrolmentForAims(parsed.data.aimsId, staff.id);
-  // Generic acknowledgement — do not reveal whether the AIMS exists.
+  const issued = await issueEnrolmentForAims(parsed.data.aimsId, staff.id);
   if (!issued.ok) return privateJson({ issued: false });
-  touchAudit('enrolment.issue', staff, null);
+  await touchAudit('enrolment.issue', staff, null);
   return privateJson({ issued: true, token: issued.token });
 }

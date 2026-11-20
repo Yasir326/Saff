@@ -44,7 +44,7 @@ export async function POST(request: Request) {
   }
 
   const member = await getVerifiedMember();
-  const result = performCheckin({
+  const result = await performCheckin({
     aimsId: parsed.data.aimsId,
     venueId: parsed.data.venueId,
     presenceToken: parsed.data.presenceToken,

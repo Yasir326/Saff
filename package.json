@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "test:db": "SAFF_RUN_DB=1 SAFF_DATA_MODE=postgres node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/lib/store/postgres.integration.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

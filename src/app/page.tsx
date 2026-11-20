@@ -1,6 +1,8 @@
 import Link from 'next/link';
+import { isSyntheticMode } from '@/lib/config';
 
 export default function HomePage() {
+  const checkInHref = isSyntheticMode() ? '/check-in/v/demo-mosque' : '/check-in';
   return (
     <main>
       <section
@@ -26,7 +28,7 @@ export default function HomePage() {
           Shared reports show Qiadat participation only — never individual names.
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem' }}>
-          <Link className="saff-btn" href="/check-in/v/demo-mosque" style={{ textDecoration: 'none' }}>
+          <Link className="saff-btn" href={checkInHref} style={{ textDecoration: 'none' }}>
             Open check-in
           </Link>
           <Link className="saff-btn saff-btn-secondary" href="/leaderboard" style={{ textDecoration: 'none' }}>

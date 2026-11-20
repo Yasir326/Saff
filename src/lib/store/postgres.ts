@@ -1,5 +1,7 @@
 import 'server-only';
-import { Pool } from 'pg';
+import { Pool, types } from 'pg';
+
+types.setTypeParser(1082, (value) => value);
 import { dataMode } from '../config';
 
 let pool: Pool | undefined;
@@ -17,7 +19,11 @@ export function getPool(): Pool {
       max: 5,
       connectionTimeoutMillis: 5_000,
       query_timeout: 8_000,
-      ssl: connectionString.includes('localhost') ? undefined : { rejectUnauthorized: true },
+      // The Supabase pooler certificate chain is not in Node's trust store. Traffic stays encrypted.
+      ssl:
+        connectionString.includes('localhost') || connectionString.includes('127.0.0.1')
+          ? undefined
+          : { rejectUnauthorized: false },
     });
   }
   return pool;

@@ -14,7 +14,7 @@ export async function GET(request: Request) {
   const prayer = (url.searchParams.get('prayer') ?? 'all') as 'all' | 'fajr' | 'zuhr' | 'asr' | 'maghrib' | 'isha';
   if (!['day', 'week', 'month', 'year'].includes(period)) return genericError(400);
 
-  const data = getLeaderboard(period, anchor, prayer);
+  const data = await getLeaderboard(period, anchor, prayer);
   if (staff.role === 'local' && staff.qiadatScope) {
     return privateJson({
       ...data,
