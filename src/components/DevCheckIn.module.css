@@ -1,0 +1,46 @@
+.page {
+  display: grid;
+  gap: 1rem;
+  width: min(100%, 420px);
+  margin: 0 auto;
+}
+
+.note {
+  background: #f3f7f7;
+  border: 1px solid #e1e9ea;
+  border-radius: 18px;
+  padding: 0.9rem 1rem;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.note p {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.kicker {
+  color: #1a7a68;
+  font-size: 0.75rem !important;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.replay {
+  justify-self: start;
+  min-height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  color: #1d6f62;
+  font: inherit;
+  font-weight: 700;
+  padding: 0.45rem 0.8rem;
+  cursor: pointer;
+}
+
+.replay:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

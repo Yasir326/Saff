@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     if (result.error === 'conflict') return genericError(409);
     return genericError(400);
   }
-  if (result.status === 'unavailable') return privateJson(result);
+  if (result.status === 'unavailable' || result.status === 'outside_region') return privateJson(result);
   if (!('verified' in result) || !result.verified) {
     return privateJson({ status: result.status, verified: false });
   }

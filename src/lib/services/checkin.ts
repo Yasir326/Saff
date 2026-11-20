@@ -19,6 +19,7 @@ import { computeProgress, evaluateNewBadges, type ProgressSummary } from './prog
 
 export type CheckinResult =
   | { status: 'unavailable'; message: string; next: NextPrayer | null }
+  | { status: 'outside_region'; prayers: string[]; labels: string[] }
   | { verified: false; status: 'verification_required' | 'submitted' }
   | {
       verified: true;
@@ -57,12 +58,10 @@ export async function performCheckin(input: {
   }
 
   if (session.kind !== 'salat') {
-    if (!input.verifiedMemberId) return { verified: false, status: 'verification_required' };
-    const { secret, version } = getAimsHmacKey();
-    const digestHex = digestAimsHex(aims, secret, version);
-    const member = await findMemberByDigest(digestHex, version);
-    if (!member || member.id !== input.verifiedMemberId) return { verified: false, status: 'verification_required' };
-    if (!(await activeMembershipAt(member.id, session.startsAt))) return { verified: false, status: 'verification_required' };
+    const member = await findRosterMember(aims);
+    if (!member || !(await activeMembershipAt(member.id, session.startsAt))) {
+      return { status: 'outside_region', prayers: [], labels: [event.title] };
+    }
     try {
       return await withMemberTransaction(member.id, async () => {
         const saved = await upsertActivityAttendance(member.id, session.id);
@@ -98,19 +97,11 @@ export async function performCheckin(input: {
     return { error: 'conflict' };
   }
 
-  if (!input.verifiedMemberId) {
-    return { verified: false, status: 'verification_required' };
-  }
-
-  const { secret, version } = getAimsHmacKey();
-  const digestHex = digestAimsHex(aims, secret, version);
-  const member = await findMemberByDigest(digestHex, version);
-  if (!member || member.id !== input.verifiedMemberId) {
-    return { verified: false, status: 'verification_required' };
-  }
-
-  if (!(await activeMembershipAt(member.id, nowIso))) {
-    return { verified: false, status: 'verification_required' };
+  const labels = detection.slots.map((slot) => slot.displayLabel);
+  const prayers = detection.slots.map((slot) => slot.prayer);
+  const member = await findRosterMember(aims);
+  if (!member || !(await activeMembershipAt(member.id, nowIso))) {
+    return { status: 'outside_region', prayers, labels };
   }
 
   try {
@@ -123,8 +114,6 @@ export async function performCheckin(input: {
         sessionId: session.id,
       });
       const pref = await getPreferences(member.id);
-      const labels = detection.slots.map((slot) => slot.displayLabel);
-      const prayers = detection.slots.map((slot) => slot.prayer);
 
       if (recorded.inserted.length === 0) {
         const progress = await computeProgress(member.id, now);
@@ -158,6 +147,11 @@ export async function performCheckin(input: {
     if (isClosedCheckIn(err)) return { error: 'conflict' };
     throw err;
   }
+}
+
+async function findRosterMember(aims: string) {
+  const { secret, version } = getAimsHmacKey();
+  return findMemberByDigest(digestAimsHex(aims, secret, version), version);
 }
 
 function isClosedCheckIn(err: unknown): boolean {

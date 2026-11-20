@@ -58,6 +58,7 @@ a:hover {
 .saff-brand {
   font-family: var(--font-saff-display), Georgia, serif;
   font-weight: 700;
+  font-size: 1.55rem;
   letter-spacing: -0.02em;
   color: var(--saff-green);
 }
@@ -171,6 +172,28 @@ a:hover {
   color: var(--saff-green);
   font-weight: 600;
   box-shadow: 0 1px 3px rgba(16, 61, 53, 0.08);
+}
+
+@media (max-width: 640px) {
+  .saff-shell {
+    padding: 0.85rem 0.85rem calc(2rem + env(safe-area-inset-bottom));
+  }
+
+  .saff-nav {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.55rem;
+    margin-bottom: 1.1rem;
+  }
+
+  .saff-brand {
+    font-size: 1.4rem;
+  }
+
+  .saff-nav-links {
+    gap: 0.7rem 1rem;
+    font-size: 0.95rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

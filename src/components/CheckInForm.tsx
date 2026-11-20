@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { BadgeUnlockQueue } from './BadgeUnlockModal';
 import { badgeCatalog, type BadgeDefinition, type BadgeKey } from './badgeCatalog';
+import { CheckInSuccess } from './CheckInSuccess';
+import styles from './CheckInForm.module.css';
 
 type Progress = {
   year: number;
@@ -31,6 +33,7 @@ type Context = {
 
 type CheckinResponse =
   | { status: 'unavailable'; message: string }
+  | { status: 'outside_region'; labels?: string[]; prayers?: string[] }
   | { verified: false; status: 'verification_required' | 'submitted' }
   | {
       verified: true;
@@ -46,18 +49,36 @@ export function CheckInForm({
   venueSlug,
   allowLocalVerify = false,
   presenceToken,
+  standby,
+  initialAimsId = '',
 }: {
   venueSlug: string;
   allowLocalVerify?: boolean;
   presenceToken?: string;
+  /** Closest prayer shown before a mosque QR is opened. It does not record attendance. */
+  standby?: { labels: string[]; message: string | null };
+  initialAimsId?: string;
 }) {
-  const [context, setContext] = useState<Context | null>(null);
-  const [aimsId, setAimsId] = useState('');
+  const [context, setContext] = useState<Context | null>(
+    standby
+      ? {
+          venueId: '',
+          venueLabel: '',
+          presenceToken: null,
+          available: standby.labels.length > 0,
+          prayers: standby.labels.map((label) => ({ prayer: label, label, time: '' })),
+          credits: standby.labels.length,
+          message: standby.message,
+        }
+      : null,
+  );
+  const [aimsId, setAimsId] = useState(initialAimsId);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [needsVerify, setNeedsVerify] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [unlocked, setUnlocked] = useState<BadgeDefinition[]>([]);
+  const [success, setSuccess] = useState<{ prayers: string[]; total: number; badges: BadgeDefinition[]; visitor: boolean } | null>(null);
 
   const loadContext = useCallback(async () => {
     const query = presenceToken
@@ -74,7 +95,10 @@ export function CheckInForm({
     );
   }, [presenceToken, venueSlug]);
 
+  const standbyKey = standby ? `${standby.labels.join('|')}|${standby.message ?? ''}` : '';
+
   useEffect(() => {
+    if (!presenceToken && standbyKey) return;
     let ignore = false;
     const kick = window.setTimeout(() => {
       void loadContext().catch(() => {
@@ -89,7 +113,7 @@ export function CheckInForm({
       window.clearTimeout(kick);
       window.clearInterval(timer);
     };
-  }, [loadContext]);
+  }, [loadContext, presenceToken, standbyKey]);
 
   async function submitCheckIn(id: string, token: string, venueId: string) {
     const response = await fetch('/api/check-in', {
@@ -107,6 +131,16 @@ export function CheckInForm({
       await loadContext();
       return;
     }
+    if (data.status === 'outside_region') {
+      const recorded = data.labels?.length ? data.labels : ['this Salat'];
+      setNeedsVerify(false);
+      setProgress(null);
+      setUnlocked([]);
+      setAimsId('');
+      setMessage('Well done for checking in.');
+      setSuccess({ prayers: recorded, total: 0, badges: [], visitor: true });
+      return;
+    }
     if (!('verified' in data) || !data.verified) {
       setNeedsVerify(data.status === 'verification_required');
       setMessage(
@@ -119,28 +153,22 @@ export function CheckInForm({
     setNeedsVerify(false);
     setProgress(data.progress ?? null);
     setAimsId('');
-    const recorded = data.labels?.join(' and ') || 'this Salat';
+    const recorded = data.labels?.length ? data.labels : ['this Salat'];
     if (data.status === 'already_recorded') {
-      setMessage(`Already checked in for ${recorded}.`);
+      setSuccess(null);
+      setUnlocked([]);
+      setMessage(`Already checked in for ${recorded.join(' and ')}.`);
       return;
     }
     if (data.status === 'voided_contact_organiser') {
       setMessage('Please speak with the organiser about your check-in.');
       return;
     }
-    const credits = data.creditsAdded ?? 1;
-    setMessage(
-      credits > 1
-        ? `Check-in successful. ${recorded} recorded (${credits} Salat).`
-        : `Check-in successful. ${recorded} recorded.`,
-    );
-    if (data.celebrationsEnabled) {
-      setUnlocked(
-        [...new Set(data.newBadges)]
-          .filter((key) => Object.hasOwn(badgeCatalog, key))
-          .map((key) => badgeCatalog[key]),
-      );
-    }
+    const badges = data.celebrationsEnabled
+      ? [...new Set(data.newBadges)].filter((key) => Object.hasOwn(badgeCatalog, key)).map((key) => badgeCatalog[key])
+      : [];
+    setMessage(`${recorded.join(' and ')} recorded.`);
+    setSuccess({ prayers: recorded, total: data.progress?.year ?? 0, badges, visitor: false });
   }
 
   async function checkIn(event: FormEvent<HTMLFormElement>) {
@@ -192,55 +220,48 @@ export function CheckInForm({
     }
   }
 
-  const heading = !context
-    ? 'Loading prayer time…'
-    : context.available
-      ? `${context.venueLabel} · ${context.prayers.map((prayer) => prayer.label).join(' and ')}`
-      : context.venueLabel;
+  const prayerLabel = context?.available
+    ? context.prayers.map((prayer) => prayer.label).join(' and ')
+    : null;
 
   return (
-    <section className="saff-card" style={{ maxWidth: 480 }}>
-      <h1 style={{ marginTop: 0, fontSize: '1.45rem' }}>{heading}</h1>
-      {context?.available ? (
-        <p className="saff-muted" style={{ marginTop: 0 }}>
-          {context.prayers[0]?.opensAt
-            ? `This check-in counts as ${context.prayers.map((prayer) => prayer.label).join(' and ')}, the closest prayer at ${context.prayers[0].time}.`
-            : `Congregational time ${context.prayers[0]?.time}. One check-in records ${context.credits} Salat.`}
-        </p>
-      ) : (
-        <p className="saff-muted" style={{ marginTop: 0 }}>
-          {context?.message ?? 'Checking the timetable…'}
-        </p>
-      )}
-      {context?.available && !context.presenceToken ? (
-        <p>This page shows the prayer time. Check-in starts from the code displayed by the organiser in the mosque.</p>
-      ) : null}
-      <form onSubmit={checkIn} style={{ display: 'grid', gap: '0.85rem' }}>
-        <label htmlFor="aims" style={{ fontWeight: 600 }}>
-          AIMS ID
-        </label>
-        <input
-          id="aims"
-          className="saff-input"
-          name="aims"
-          value={aimsId}
-          onChange={(e) => {
-            setAimsId(e.target.value);
-            setProgress(null);
-          }}
-          inputMode="numeric"
-          autoComplete="off"
-          type="text"
-          pattern="[0-9]{1,32}"
-          maxLength={32}
-          required
-          disabled={busy}
-        />
-        <button className="saff-btn" type="submit" disabled={busy}>
-          {busy ? 'Checking in…' : 'Check in'}
-        </button>
+    <section className={styles.wrap}>
+      <h1 className={styles.title}>Enter AIMS ID</h1>
+      <form onSubmit={checkIn}>
+        <div className={styles.panel}>
+          <p className={styles.prayer}>
+            {prayerLabel ? `Check in · ${prayerLabel}` : (context?.message ?? 'Checking the prayer…')}
+          </p>
+          <label className={styles.label} htmlFor="aims">
+            AIMS ID
+          </label>
+          <input
+            id="aims"
+            className={styles.input}
+            name="aims"
+            value={aimsId}
+            placeholder="Enter your AIMS ID"
+            onChange={(e) => {
+              setAimsId(e.target.value);
+              setProgress(null);
+            }}
+            inputMode="numeric"
+            autoComplete="off"
+            type="text"
+            pattern="[0-9]{1,32}"
+            maxLength={32}
+            required
+            disabled={busy}
+          />
+          <button className={styles.button} type="submit" disabled={busy}>
+            {busy ? 'Confirming…' : 'Confirm attendance'}
+          </button>
+        </div>
       </form>
-      <p role="status" aria-live="polite" style={{ minHeight: '1.5rem' }}>
+      {!presenceToken && !context?.presenceToken && !message ? (
+        <p className={`${styles.hint} saff-muted`}>Scan the organiser&apos;s session QR in the mosque to record it.</p>
+      ) : null}
+      <p className={styles.status} role="status" aria-live="polite">
         {message}
       </p>
       {needsVerify && (
@@ -259,7 +280,7 @@ export function CheckInForm({
         </div>
       )}
       {progress && (
-        <div aria-label="Your private attendance summary" style={{ marginTop: '0.5rem' }}>
+        <div className={styles.progress} aria-label="Your private attendance summary">
           <h2 style={{ fontSize: '1.15rem', marginBottom: '0.35rem' }}>
             {progress.year} Salat this Khuddam year
           </h2>
@@ -276,7 +297,7 @@ export function CheckInForm({
           <p className="saff-muted" style={{ margin: '0.25rem 0' }}>
             {progress.badgeCount} badges earned
           </p>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
+          <div className={styles.actions}>
             <a className="saff-btn saff-btn-secondary" href="/me/badges" style={{ textDecoration: 'none' }}>
               My badges
             </a>
@@ -285,6 +306,18 @@ export function CheckInForm({
             </button>
           </div>
         </div>
+      )}
+      {success && (
+        <CheckInSuccess
+          prayers={success.prayers}
+          total={success.total}
+          visitor={success.visitor}
+          onDone={() => {
+            const badges = success.badges;
+            setSuccess(null);
+            setUnlocked(badges);
+          }}
+        />
       )}
       {unlocked.length > 0 && (
         <BadgeUnlockQueue

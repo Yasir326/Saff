@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Fraunces, Source_Sans_3 } from 'next/font/google';
 import Link from 'next/link';
 import { assertRuntimeConfig, isSyntheticMode } from '@/lib/config';
@@ -21,6 +21,12 @@ export const metadata: Metadata = {
   description: 'Congregational Salat check-in for North West Regional Tarbiyyat.',
 };
 
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
+
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   assertRuntimeConfig();
   const checkInHref = isSyntheticMode() ? '/check-in/v/demo-mosque' : '/check-in';
@@ -29,7 +35,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
       <body className="min-h-full flex flex-col">
         <div className="saff-shell">
           <header className="saff-nav">
-            <Link href="/" className="saff-brand" style={{ fontSize: '1.55rem', textDecoration: 'none' }}>
+            <Link href="/" className="saff-brand" style={{ textDecoration: 'none' }}>
               Saff
             </Link>
             <nav className="saff-nav-links" aria-label="Primary">

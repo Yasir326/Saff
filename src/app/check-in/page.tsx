@@ -1,7 +1,7 @@
 import { CheckInForm } from '@/components/CheckInForm';
-import { OpenCheckInForm } from '@/components/OpenCheckInForm';
 import { isSyntheticMode } from '@/lib/config';
 import { verifyPresenceToken } from '@/lib/presence';
+import { defaultTimetable, resolveCheckIn, unavailableCopy } from '@/lib/timetable';
 import { getVenueById } from '@/lib/store/gateway';
 
 export default async function CheckInTokenPage({
@@ -11,13 +11,23 @@ export default async function CheckInTokenPage({
 }) {
   const { t } = await searchParams;
   if (!t) {
+    const now = new Date();
+    const slots = defaultTimetable('regional').map((slot, index) => ({ ...slot, id: `regional-${index}` }));
+    const detection = resolveCheckIn(slots, 'regional', now);
     return (
-      <main className="saff-card" style={{ maxWidth: 480 }}>
-        <h1 style={{ marginTop: 0, fontSize: '1.45rem' }}>Check-in</h1>
-        <p className="saff-muted" style={{ marginTop: 0 }}>
-          Scan a mosque QR code or open a venue check-in link to continue.
-        </p>
-        <OpenCheckInForm />
+      <main>
+        <CheckInForm
+          venueSlug=""
+          standby={{
+            labels: detection.available ? detection.slots.map((slot) => slot.displayLabel) : [],
+            message: detection.available ? null : unavailableCopy(detection.next, detection.date),
+          }}
+        />
+        {process.env.NODE_ENV !== 'production' ? (
+          <p className="saff-muted" style={{ maxWidth: 420, margin: '1rem auto 0' }}>
+            <a href="/dev/check-in">Test the full check-in</a>
+          </p>
+        ) : null}
       </main>
     );
   }

@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "test:db": "SAFF_RUN_DB=1 SAFF_DATA_MODE=postgres node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/lib/store/postgres.integration.test.ts",
+    "test:db": "SAFF_RUN_DB=1 SAFF_DATA_MODE=postgres node --env-file=.env.local ./node_modules/vitest/vitest.mjs run src/**/*.integration.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -32,6 +32,7 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "happy-dom": "^21.0.4",
     "supabase": "^3.2.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
