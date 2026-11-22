@@ -9,6 +9,7 @@ const STORAGE_KEY = 'saff-venue-slug';
 
 export function VenueChooser() {
   const [venues, setVenues] = useState<PublicVenue[] | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [slug, setSlug] = useState('');
   const [confirmed, setConfirmed] = useState(false);
   const [suggestion, setSuggestion] = useState<PublicVenue | null>(null);
@@ -20,12 +21,16 @@ export function VenueChooser() {
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error('venues'))))
       .then((data: { venues: PublicVenue[] }) => {
         if (ignore) return;
+        setLoadFailed(false);
         setVenues(data.venues);
         const saved = window.localStorage.getItem(STORAGE_KEY);
         if (saved && data.venues.some((venue) => venue.slug === saved)) setSlug(saved);
       })
       .catch(() => {
-        if (!ignore) setMessage('Unable to load the mosques.');
+        if (ignore) return;
+        setLoadFailed(true);
+        setVenues([]);
+        setMessage('Unable to load the mosques. Check the connection and try again.');
       });
     return () => {
       ignore = true;
@@ -87,7 +92,7 @@ export function VenueChooser() {
       <div className={styles.panel}>
         <p className={styles.prayer}>Same QR at every North West mosque</p>
         {venues === null ? <p>Loading mosques…</p> : null}
-        {venues && venues.length === 0 ? (
+        {venues && venues.length === 0 && !loadFailed ? (
           <p>No mosque is open for check-in yet. A regional administrator confirms each mosque first.</p>
         ) : null}
         {venues && venues.length > 0 ? (

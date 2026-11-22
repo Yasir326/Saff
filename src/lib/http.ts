@@ -17,6 +17,15 @@ export function genericError(status: number, message = 'Unable to complete reque
   return privateJson({ error: message }, { status });
 }
 
+function isLocalDevHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+  const parts = host.split('.').map((part) => Number(part));
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+  if (parts[0] === 10 || (parts[0] === 192 && parts[1] === 168)) return true;
+  return parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31;
+}
+
 export function validateOrigin(request: Request): boolean {
   const origin = request.headers.get('origin');
   if (!origin) {
@@ -28,7 +37,7 @@ export function validateOrigin(request: Request): boolean {
   try {
     const allowed = new URL(process.env.APP_BASE_URL ?? 'http://localhost:3000');
     const got = new URL(origin);
-    return got.host === allowed.host || (process.env.NODE_ENV !== 'production' && got.hostname === 'localhost');
+    return got.host === allowed.host || (process.env.NODE_ENV !== 'production' && isLocalDevHost(got.hostname));
   } catch {
     return false;
   }

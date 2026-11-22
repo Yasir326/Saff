@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { QIADATS } from '@/lib/qiadats';
 
@@ -38,62 +38,135 @@ const empty = {
   active: false,
 };
 
+function byLabel(left: Venue, right: Venue) {
+  return left.label.localeCompare(right.label, 'en-GB');
+}
+
+function withVenue(list: Venue[], venue: Venue) {
+  return [...list.filter((row) => row.id !== venue.id), venue].sort(byLabel);
+}
+
+function savedMessage(venue: Venue) {
+  if (venue.verificationStatus === 'verified' && venue.active) {
+    return `${venue.label} is verified and open for check-in.`;
+  }
+  if (venue.verificationStatus === 'verified') {
+    return `${venue.label} is verified. Tick Active for check-in before it appears on the public list.`;
+  }
+  return `${venue.label} is saved. It stays hidden until it is verified and active.`;
+}
+
 export function AdminVenuesClient({ venues, canEdit }: { venues: Venue[]; canEdit: boolean }) {
   const router = useRouter();
+  const [rows, setRows] = useState(venues);
   const [query, setQuery] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
   const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setRows((current) => {
+      const byId = new Map(current.map((venue) => [venue.id, venue]));
+      for (const venue of venues) {
+        const existing = byId.get(venue.id);
+        if (!existing || (venue.updatedAt ?? '') >= (existing.updatedAt ?? '')) byId.set(venue.id, venue);
+      }
+      return [...byId.values()].sort(byLabel);
+    });
+  }, [venues]);
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    if (!needle) return venues;
-    return venues.filter((venue) =>
+    if (!needle) return rows;
+    return rows.filter((venue) =>
       `${venue.label} ${venue.city} ${venue.postcode} ${venue.slug}`.toLowerCase().includes(needle),
     );
-  }, [query, venues]);
+  }, [query, rows]);
+
+  function showSaved(venue: Venue | undefined, fallback: string) {
+    if (!venue) {
+      setMessage(fallback);
+      router.refresh();
+      return;
+    }
+    setRows((current) => withVenue(current, venue));
+    setMessage(savedMessage(venue));
+    setEditing(null);
+    router.refresh();
+  }
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const latitude = String(form.get('latitude') ?? '');
-    const longitude = String(form.get('longitude') ?? '');
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const latitude = String(data.get('latitude') ?? '');
+    const longitude = String(data.get('longitude') ?? '');
     const body = {
-      slug: String(form.get('slug')),
-      label: String(form.get('label')),
-      addressLine1: String(form.get('addressLine1')),
-      addressLine2: String(form.get('addressLine2') ?? '') || null,
-      city: String(form.get('city')),
-      postcode: String(form.get('postcode')),
-      countryCode: String(form.get('countryCode') || 'GB'),
-      venueType: String(form.get('venueType')),
-      qiadatScope: String(form.get('qiadatScope') ?? '') || null,
+      slug: String(data.get('slug')),
+      label: String(data.get('label')),
+      addressLine1: String(data.get('addressLine1')),
+      addressLine2: String(data.get('addressLine2') ?? '') || null,
+      city: String(data.get('city')),
+      postcode: String(data.get('postcode')),
+      countryCode: String(data.get('countryCode') || 'GB'),
+      venueType: String(data.get('venueType')),
+      qiadatScope: String(data.get('qiadatScope') ?? '') || null,
       latitude: latitude ? Number(latitude) : null,
       longitude: longitude ? Number(longitude) : null,
-      coordinatesConfirmed: form.get('coordinatesConfirmed') === 'on',
-      verificationStatus: String(form.get('verificationStatus')),
-      active: form.get('active') === 'on',
+      coordinatesConfirmed: data.get('coordinatesConfirmed') === 'on',
+      verificationStatus: String(data.get('verificationStatus')),
+      active: data.get('active') === 'on',
     };
-    const response = await fetch(editing ? `/api/admin/venues/${editing}` : '/api/admin/venues', {
-      method: editing ? 'PATCH' : 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    setMessage(response.ok ? 'Venue saved. It stays hidden until it is verified and active.' : 'Unable to save that venue.');
-    if (response.ok) {
-      setEditing(null);
-      event.currentTarget.reset();
-      router.refresh();
+    setBusy(true);
+    setMessage('');
+    try {
+      const response = await fetch(editing ? `/api/admin/venues/${editing}` : '/api/admin/venues', {
+        method: editing ? 'PATCH' : 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      if (!response.ok) {
+        setMessage('Unable to save that venue.');
+        return;
+      }
+      const payload = (await response.json()) as { venue?: Venue };
+      form.reset();
+      showSaved(payload.venue, 'Venue saved.');
+    } catch {
+      setMessage('Unable to save that venue.');
+    } finally {
+      setBusy(false);
     }
   }
 
   async function archive(venue: Venue) {
     if (!window.confirm(`Archive ${venue.label}? Past attendance stays. New check-ins will not offer it.`)) return;
-    const response = await fetch(`/api/admin/venues/${venue.id}/archive`, { method: 'POST', credentials: 'same-origin' });
-    setMessage(response.ok ? 'Venue archived.' : 'Unable to archive that venue.');
-    if (response.ok) router.refresh();
+    setBusy(true);
+    try {
+      const response = await fetch(`/api/admin/venues/${venue.id}/archive`, { method: 'POST', credentials: 'same-origin' });
+      if (!response.ok) {
+        setMessage('Unable to archive that venue.');
+        return;
+      }
+      const payload = (await response.json()) as { venue?: Venue };
+      if (payload.venue) {
+        setRows((current) => withVenue(current, payload.venue as Venue));
+        setMessage(`${payload.venue.label} is archived.`);
+        if (editing === payload.venue.id) setEditing(null);
+        router.refresh();
+      } else {
+        setMessage('Venue archived.');
+        router.refresh();
+      }
+    } catch {
+      setMessage('Unable to archive that venue.');
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const current = venues.find((venue) => venue.id === editing);
+  const current = rows.find((venue) => venue.id === editing);
 
   return (
     <div style={{ display: 'grid', gap: '1.25rem' }}>
@@ -133,7 +206,7 @@ export function AdminVenuesClient({ venues, canEdit }: { venues: Venue[]; canEdi
                     {canEdit ? (
                       <span style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
                         <button type="button" className="saff-btn saff-btn-secondary" onClick={() => setEditing(venue.id)}>Edit</button>
-                        {venue.active ? <button type="button" className="saff-btn saff-btn-secondary" onClick={() => archive(venue)}>Archive</button> : null}
+                        {venue.active ? <button type="button" className="saff-btn saff-btn-secondary" disabled={busy} onClick={() => archive(venue)}>Archive</button> : null}
                         <a href={`/admin/timetable?venueId=${venue.id}`}>Times</a>
                       </span>
                     ) : null}
@@ -185,7 +258,7 @@ export function AdminVenuesClient({ venues, canEdit }: { venues: Venue[]; canEdi
               <input type="checkbox" name="active" defaultChecked={current?.active ?? false} />
               Active for check-in
             </label>
-            <button className="saff-btn" type="submit">{current ? 'Save changes' : 'Add venue'}</button>
+            <button className="saff-btn" type="submit" disabled={busy}>{busy ? 'Saving…' : current ? 'Save changes' : 'Add venue'}</button>
           </form>
           <p className="saff-muted">Only a verified and active mosque appears on the public check-in list. The regional QR does not change.</p>
           <p role="status">{message}</p>
