@@ -1,5 +1,5 @@
 .wrap {
-  width: min(100%, 420px);
+  width: min(100%, 480px);
   margin: 0 auto;
 }
 
@@ -15,9 +15,9 @@
   background: #f3f7f7;
   border: 1px solid #e1e9ea;
   border-radius: 22px;
-  padding: 1.15rem 1rem 1rem;
+  padding: 1.45rem 1.2rem 1.3rem;
   display: grid;
-  gap: 0.55rem;
+  gap: 0.75rem;
 }
 
 .prayer {
@@ -39,7 +39,7 @@
 
 .input {
   width: 100%;
-  min-height: 48px;
+  min-height: 56px;
   margin-top: 0.15rem;
   border-radius: 12px;
   border: 1px solid #d5e0e2;
@@ -60,7 +60,7 @@
 
 .button {
   width: 100%;
-  min-height: 48px;
+  min-height: 56px;
   margin-top: 0.45rem;
   border: 0;
   border-radius: 14px;
@@ -100,10 +100,18 @@
   margin-top: 0.5rem;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 640px) {
   .panel {
-    padding: 1rem 0.85rem 0.9rem;
-    border-radius: 18px;
+    min-height: 300px;
+    padding: 1.85rem 1.2rem 1.65rem;
+    border-radius: 24px;
+    gap: 0.95rem;
+    align-content: center;
+  }
+
+  .input,
+  .button {
+    min-height: 60px;
   }
 
   .actions .button,

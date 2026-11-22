@@ -7,18 +7,19 @@ import { rosterSnapshotHash } from '../roster-plan';
 import type { RosterRecord } from '../roster';
 import type { PrayerSlot } from '../timetable';
 import { getPool } from './postgres';
-import type {
-  Attendance,
-  EnrolmentToken,
-  Member,
-  MemberBadge,
-  MemberDevice,
-  Membership,
-  PrayerSlot as StoredSlot,
-  Release,
-  ReleaseRow,
-  RosterSyncRun,
-  Venue,
+import {
+  UNLISTED_VENUE,
+  type Attendance,
+  type EnrolmentToken,
+  type Member,
+  type MemberBadge,
+  type MemberDevice,
+  type Membership,
+  type PrayerSlot as StoredSlot,
+  type Release,
+  type ReleaseRow,
+  type RosterSyncRun,
+  type Venue,
 } from './types';
 
 type Queryable = {
@@ -142,47 +143,82 @@ export async function activeMembershipAt(memberId: string, atIso: string): Promi
   };
 }
 
-export async function listVenues(): Promise<Venue[]> {
-  const result = await db().query(
-    `SELECT id, slug, label, active FROM saff_private.venues ORDER BY label`,
-  );
-  return result.rows.map((row) => ({
-    id: String(row.id),
-    slug: String(row.slug),
-    label: String(row.label),
-    active: Boolean(row.active),
-  }));
-}
+const venueColumns = `id, slug, label, active, address_line_1, address_line_2, city, postcode, country_code,
+  venue_type, qiadat_scope, latitude, longitude, coordinate_source, coordinate_checked_at,
+  verification_status, timezone, updated_at`;
 
-export async function getVenueBySlug(slug: string): Promise<Venue | undefined> {
-  const result = await db().query(
-    `SELECT id, slug, label, active FROM saff_private.venues WHERE slug = $1 AND active`,
-    [slug],
-  );
-  const row = result.rows[0];
-  if (!row) return undefined;
-  return { id: String(row.id), slug: String(row.slug), label: String(row.label), active: true };
-}
-
-export async function getVenueById(id: string): Promise<Venue | undefined> {
-  const result = await db().query(
-    `SELECT id, slug, label, active FROM saff_private.venues WHERE id = $1`,
-    [id],
-  );
-  const row = result.rows[0];
-  if (!row) return undefined;
+function mapVenue(row: Record<string, unknown>): Venue {
   return {
     id: String(row.id),
     slug: String(row.slug),
     label: String(row.label),
     active: Boolean(row.active),
+    addressLine1: String(row.address_line_1),
+    addressLine2: row.address_line_2 ? String(row.address_line_2) : null,
+    city: String(row.city),
+    postcode: String(row.postcode),
+    countryCode: String(row.country_code),
+    venueType: String(row.venue_type) as Venue['venueType'],
+    qiadatScope: row.qiadat_scope ? String(row.qiadat_scope) : null,
+    latitude: row.latitude == null ? null : Number(row.latitude),
+    longitude: row.longitude == null ? null : Number(row.longitude),
+    coordinateSource: row.coordinate_source ? String(row.coordinate_source) : null,
+    coordinateCheckedAt: row.coordinate_checked_at ? instant(row.coordinate_checked_at) : null,
+    verificationStatus: String(row.verification_status) as Venue['verificationStatus'],
+    timezone: String(row.timezone),
+    updatedAt: row.updated_at ? instant(row.updated_at) : null,
   };
+}
+
+export async function listVenues(): Promise<Venue[]> {
+  const result = await db().query(
+    `SELECT ${venueColumns} FROM saff_private.venues ORDER BY label`,
+  );
+  return result.rows.map((row) => mapVenue(row));
+}
+
+export async function listOpenVenues(): Promise<Venue[]> {
+  const result = await db().query(
+    `SELECT ${venueColumns} FROM saff_private.venues
+     WHERE active AND verification_status = 'verified'
+     ORDER BY label`,
+  );
+  return result.rows.map((row) => mapVenue(row));
+}
+
+export async function getVenueAnySlug(slug: string): Promise<Venue | undefined> {
+  const result = await db().query(
+    `SELECT ${venueColumns} FROM saff_private.venues WHERE slug = $1`,
+    [slug],
+  );
+  const row = result.rows[0];
+  return row ? mapVenue(row) : undefined;
+}
+
+export async function getVenueBySlug(slug: string): Promise<Venue | undefined> {
+  const result = await db().query(
+    `SELECT ${venueColumns} FROM saff_private.venues WHERE slug = $1 AND active`,
+    [slug],
+  );
+  const row = result.rows[0];
+  return row ? mapVenue(row) : undefined;
+}
+
+export async function getVenueById(id: string): Promise<Venue | undefined> {
+  const result = await db().query(
+    `SELECT ${venueColumns} FROM saff_private.venues WHERE id = $1`,
+    [id],
+  );
+  const row = result.rows[0];
+  return row ? mapVenue(row) : undefined;
 }
 
 export async function insertVenue(slug: string, label: string, slots: Omit<PrayerSlot, 'id'>[]): Promise<Venue> {
   return withTransaction(async () => {
     const created = await db().query(
-      `INSERT INTO saff_private.venues (slug, label) VALUES ($1, $2) RETURNING id, slug, label, active`,
+      `INSERT INTO saff_private.venues (slug, label, address_line_1, city, postcode, verification_status, active)
+       VALUES ($1, $2, 'Address not recorded', 'Unlisted', 'M1 1AE', 'pending_verification', true)
+       RETURNING ${venueColumns}`,
       [slug, label],
     );
     const venue = created.rows[0];
@@ -207,8 +243,114 @@ export async function insertVenue(slug: string, label: string, slots: Omit<Praye
         ],
       );
     }
-    return { id: String(venue.id), slug: String(venue.slug), label: String(venue.label), active: true };
+    return mapVenue(venue);
   });
+}
+
+export type VenueWrite = {
+  slug: string;
+  label: string;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  postcode: string;
+  countryCode: string;
+  venueType: Venue['venueType'];
+  qiadatScope: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  coordinateSource: string | null;
+  verificationStatus: Venue['verificationStatus'];
+  active: boolean;
+  timezone: string;
+  staffId: string | null;
+};
+
+export async function insertVenueRecord(input: VenueWrite): Promise<Venue> {
+  const result = await db().query(
+    `INSERT INTO saff_private.venues (
+       slug, label, address_line_1, address_line_2, city, postcode, country_code, venue_type,
+       qiadat_scope, latitude, longitude, coordinate_source, coordinate_checked_at,
+       verification_status, active, timezone, created_by, updated_by
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12, CASE WHEN $10::numeric IS NULL THEN NULL ELSE now() END, $13,$14,$15,$16,$16)
+     RETURNING ${venueColumns}`,
+    [
+      input.slug,
+      input.label,
+      input.addressLine1,
+      input.addressLine2,
+      input.city,
+      input.postcode,
+      input.countryCode,
+      input.venueType,
+      input.qiadatScope,
+      input.latitude,
+      input.longitude,
+      input.latitude == null ? null : input.coordinateSource,
+      input.verificationStatus,
+      input.active,
+      input.timezone,
+      input.staffId,
+    ],
+  );
+  return mapVenue(result.rows[0]);
+}
+
+export async function updateVenueRecord(id: string, input: VenueWrite): Promise<Venue | undefined> {
+  const result = await db().query(
+    `UPDATE saff_private.venues SET
+       slug = $2,
+       label = $3,
+       address_line_1 = $4,
+       address_line_2 = $5,
+       city = $6,
+       postcode = $7,
+       country_code = $8,
+       venue_type = $9,
+       qiadat_scope = $10,
+       latitude = $11,
+       longitude = $12,
+       coordinate_source = CASE WHEN $11::numeric IS NULL THEN NULL ELSE $13 END,
+       coordinate_checked_at = CASE WHEN $11::numeric IS NULL THEN NULL ELSE now() END,
+       verification_status = $14,
+       active = $15,
+       timezone = $16,
+       updated_by = $17,
+       updated_at = now()
+     WHERE id = $1
+     RETURNING ${venueColumns}`,
+    [
+      id,
+      input.slug,
+      input.label,
+      input.addressLine1,
+      input.addressLine2,
+      input.city,
+      input.postcode,
+      input.countryCode,
+      input.venueType,
+      input.qiadatScope,
+      input.latitude,
+      input.longitude,
+      input.coordinateSource,
+      input.verificationStatus,
+      input.active,
+      input.timezone,
+      input.staffId,
+    ],
+  );
+  return result.rows[0] ? mapVenue(result.rows[0]) : undefined;
+}
+
+export async function archiveVenue(id: string, staffId: string | null): Promise<Venue | undefined> {
+  const result = await db().query(
+    `UPDATE saff_private.venues
+     SET active = false, updated_at = now(), updated_by = $2
+     WHERE id = $1
+     RETURNING ${venueColumns}`,
+    [id, staffId],
+  );
+  return result.rows[0] ? mapVenue(result.rows[0]) : undefined;
 }
 
 export async function listSlots(venueId?: string): Promise<StoredSlot[]> {
@@ -517,6 +659,7 @@ export async function recordSalatCredits(input: {
   prayers: { prayer: string; time: string }[];
   checkInGroup?: string;
   sessionId?: string;
+  verificationMethod?: 'self_reported' | 'presence';
 }): Promise<{ inserted: Attendance[]; existing: Attendance[] }> {
   const group = input.checkInGroup ?? randomUUID();
   const inserted: Attendance[] = [];
@@ -552,10 +695,10 @@ export async function recordSalatCredits(input: {
     try {
       const created = await db().query(
         `INSERT INTO saff_private.attendance
-          (member_id, session_id, qiadat, salat_occurrence_id, check_in_group)
-         VALUES ($1, $2, $3, $4, $5)
+          (member_id, session_id, qiadat, salat_occurrence_id, check_in_group, verification_method)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id, receipt, member_id, session_id, qiadat, salat_occurrence_id, status, checked_in_at, check_in_group`,
-        [input.memberId, session.id, membership.qiadat, occurrenceId, group],
+        [input.memberId, session.id, membership.qiadat, occurrenceId, group, input.verificationMethod ?? 'self_reported'],
       );
       inserted.push(mapAttendance(created.rows[0]));
     } catch (error) {
@@ -627,6 +770,7 @@ export async function sessionBundle(sessionId: string) {
       title: String(row.title),
     },
     venue: {
+      ...UNLISTED_VENUE,
       id: String(row.venue_id),
       slug: String(row.slug),
       label: String(row.label),

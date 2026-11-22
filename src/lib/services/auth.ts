@@ -116,6 +116,56 @@ export function requireStaff(
   return Boolean(session && roles.includes(session.role));
 }
 
+export async function logoutStaff(): Promise<void> {
+  if (isSyntheticMode()) {
+    const jar = await cookies();
+    jar.set(staffCookieName(), '', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 0,
+    });
+    return;
+  }
+  const supabase = await createSupabaseServer();
+  await supabase.auth.signOut();
+}
+
+export type StaffGate =
+  | { state: 'anonymous' }
+  | { state: 'mfa_enroll' }
+  | { state: 'mfa_verify'; factorId: string }
+  | { state: 'ready'; session: StaffSession };
+
+export async function getStaffGate(): Promise<StaffGate> {
+  if (isSyntheticMode()) {
+    const session = await getStaffSession();
+    return session ? { state: 'ready', session } : { state: 'anonymous' };
+  }
+  const supabase = await createSupabaseServer();
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return { state: 'anonymous' };
+  const role = await staffRole(data.user.id);
+  if (!role) {
+    await supabase.auth.signOut();
+    return { state: 'anonymous' };
+  }
+  const factors = await supabase.auth.mfa.listFactors();
+  const verified = factors.data?.totp?.find((factor) => factor.status === 'verified');
+  if (!verified) return { state: 'mfa_enroll' };
+  const assurance = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+  if (assurance.data?.currentLevel !== 'aal2') return { state: 'mfa_verify', factorId: verified.id };
+  return { state: 'ready', session: { id: data.user.id, role: role.role, qiadatScope: role.qiadatScope } };
+}
+
+export async function sendStaffPasswordReset(email: string): Promise<void> {
+  if (isSyntheticMode()) return;
+  const supabase = await createSupabaseServer();
+  const redirectTo = `${process.env.APP_BASE_URL?.replace(/\/$/, '')}/admin/reset`;
+  await supabase.auth.resetPasswordForEmail(email, { redirectTo });
+}
+
 export async function touchAudit(
   action: string,
   staff: StaffSession | null,

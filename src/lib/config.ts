@@ -15,6 +15,11 @@ export function isSyntheticMode(): boolean {
   return dataMode() === 'synthetic';
 }
 
+/** Private home-venue fixture. Never enabled for a production process. */
+export function devVenueEnabled(): boolean {
+  return process.env.NODE_ENV !== 'production' && process.env.SAFF_ENABLE_DEV_VENUE === 'true';
+}
+
 function requireSecret(name: string): string {
   const value = process.env[name]?.trim();
   if (!value) throw new Error(`Missing required secret: ${name}`);
@@ -26,6 +31,9 @@ export function assertRuntimeConfig(): void {
   if (process.env.NEXT_PHASE === 'phase-production-build') return;
   if (process.env.NODE_ENV === 'production' && dataMode() !== 'postgres') {
     throw new Error('Production requires SAFF_DATA_MODE=postgres');
+  }
+  if (process.env.NODE_ENV === 'production' && process.env.SAFF_ENABLE_DEV_VENUE === 'true') {
+    throw new Error('SAFF_ENABLE_DEV_VENUE is not allowed in production');
   }
   if (dataMode() !== 'postgres') return;
   requireSecret('DATABASE_URL');

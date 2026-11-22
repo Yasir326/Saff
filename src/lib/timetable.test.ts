@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { londonLocalToUtc } from './periods';
-import { defaultTimetable, describeDayWindows, resolveCheckIn, unavailableCopy, type PrayerSlot } from './timetable';
+import { defaultTimetable, describeDayWindows, resolveCheckIn, resolveScheduledCheckIn, slotChangeError, unavailableCopy, type PrayerSlot } from './timetable';
 
 function slots(): PrayerSlot[] {
   return defaultTimetable('venue').map((slot, index) => ({ ...slot, id: `s${index}` }));
@@ -106,5 +106,26 @@ describe('prayer timetable', () => {
     expect(detection.available).toBe(true);
     if (!detection.available) return;
     expect(detection.slots[0]).toMatchObject({ prayer: 'maghrib', time: '17:05' });
+  });
+});
+
+describe('scheduled venue check-in', () => {
+  const rows = slots();
+
+  it('accepts a prayer only inside its window and names the next one outside it', () => {
+    const inside = resolveScheduledCheckIn(rows, 'venue', at('2026-11-18', '13:20'));
+    const between = resolveScheduledCheckIn(rows, 'venue', at('2026-11-18', '15:00'));
+    const empty = resolveScheduledCheckIn([], 'venue', at('2026-11-18', '13:30'));
+    expect(inside.available && inside.slots.map((slot) => slot.prayer)).toEqual(['zuhr', 'asr']);
+    expect(between.available).toBe(false);
+    if (between.available) return;
+    expect(between.next?.prayer).toBe('maghrib');
+    expect(empty.available).toBe(false);
+  });
+
+  it('rejects a combined prayer that does not share the time', () => {
+    const asr = rows.find((slot) => slot.dayKind === 'daily' && slot.prayer === 'asr')!;
+    const error = slotChangeError(rows, { ...asr, time: '14:00' });
+    expect(error).toMatch(/same congregational time/);
   });
 });

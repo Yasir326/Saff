@@ -1,13 +1,14 @@
 import Link from 'next/link';
 import { isSyntheticMode } from '@/lib/config';
 import { AdminLoginForm } from '@/components/AdminLoginForm';
+import { AdminMfaForm } from '@/components/AdminMfaForm';
 import { londonDateString } from '@/lib/periods';
-import { getStaffSession } from '@/lib/services/auth';
+import { getStaffGate } from '@/lib/services/auth';
 import { getLeaderboard } from '@/lib/services/release';
 
 export default async function AdminPage() {
-  const staff = await getStaffSession();
-  if (!staff) {
+  const gate = await getStaffGate();
+  if (gate.state === 'anonymous') {
     return (
       <main className="saff-card">
         <h1 style={{ marginTop: 0 }}>Admin</h1>
@@ -15,6 +16,14 @@ export default async function AdminPage() {
       </main>
     );
   }
+  if (gate.state === 'mfa_enroll' || gate.state === 'mfa_verify') {
+    return (
+      <main>
+        <AdminMfaForm mode={gate.state} factorId={gate.state === 'mfa_verify' ? gate.factorId : undefined} />
+      </main>
+    );
+  }
+  const staff = gate.session;
 
   const data = await getLeaderboard('week', londonDateString(), 'all');
 
@@ -37,9 +46,15 @@ export default async function AdminPage() {
         <Link className="saff-btn saff-btn-secondary" href="/admin/roster" style={{ textDecoration: 'none' }}>
           Roster sync
         </Link>
-        <a className="saff-btn saff-btn-secondary" href="/api/admin/reports/export?period=week" style={{ textDecoration: 'none' }}>
-          Export CSV
-        </a>
+        <Link className="saff-btn saff-btn-secondary" href="/admin/reports" style={{ textDecoration: 'none' }}>
+          Reports
+        </Link>
+        <Link className="saff-btn saff-btn-secondary" href="/admin/qr" style={{ textDecoration: 'none' }}>
+          Regional QR code
+        </Link>
+        <form action="/api/admin/logout" method="post">
+          <button className="saff-btn saff-btn-secondary" type="submit">Sign out</button>
+        </form>
       </div>
 
       <section className="saff-card">

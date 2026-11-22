@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { genericError, privateJson, validateOrigin } from '@/lib/http';
 import { getStaffSession, requireStaff, touchAudit } from '@/lib/services/auth';
 import { deleteSlot, listSlots, saveSlot, venueExists } from '@/lib/store/gateway';
-import { isPrayer, resolveCheckIn } from '@/lib/timetable';
+import { londonLocalToUtc } from '@/lib/periods';
+import { isPrayer, resolveCheckIn, resolveScheduledCheckIn, slotChangeError } from '@/lib/timetable';
 
 const slotSchema = z
   .object({
@@ -25,9 +26,16 @@ const slotSchema = z
 export async function GET(request: Request) {
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
-  const venueId = new URL(request.url).searchParams.get('venueId') ?? undefined;
+  const url = new URL(request.url);
+  const venueId = url.searchParams.get('venueId') ?? undefined;
+  const atParam = url.searchParams.get('at');
+  const at =
+    atParam && /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d$/.test(atParam)
+      ? londonLocalToUtc(atParam.slice(0, 10), atParam.slice(11, 16))
+      : new Date();
   const slots = await listSlots(venueId);
-  const detection = venueId ? resolveCheckIn(slots, venueId) : null;
+  const detection = venueId ? resolveCheckIn(slots, venueId, at) : null;
+  const scheduled = venueId ? resolveScheduledCheckIn(slots, venueId, at) : null;
   return privateJson({
     slots,
     detection: detection
@@ -38,13 +46,21 @@ export async function GET(request: Request) {
           next: detection.available ? null : detection.next,
         }
       : null,
+    scheduled: scheduled
+      ? {
+          available: scheduled.available,
+          date: scheduled.date,
+          labels: scheduled.available ? scheduled.slots.map((slot) => slot.displayLabel) : [],
+          next: scheduled.available ? null : scheduled.next,
+        }
+      : null,
   });
 }
 
 export async function POST(request: Request) {
   if (!validateOrigin(request)) return genericError(403);
   const staff = await getStaffSession();
-  if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
+  if (!requireStaff(staff, ['regional', 'operator'])) return genericError(403);
   let json: unknown;
   try {
     json = await request.json();
@@ -69,6 +85,8 @@ export async function POST(request: Request) {
     combineGroup: parsed.data.combineGroup?.trim() || null,
     override: parsed.data.override,
   };
+  const clash = slotChangeError(await listSlots(slot.venueId), slot);
+  if (clash) return genericError(400, clash);
   await saveSlot(slot);
   await touchAudit('timetable.save', staff, slot.id);
   return privateJson({ slot });
@@ -77,7 +95,7 @@ export async function POST(request: Request) {
 export async function DELETE(request: Request) {
   if (!validateOrigin(request)) return genericError(403);
   const staff = await getStaffSession();
-  if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
+  if (!requireStaff(staff, ['regional', 'operator'])) return genericError(403);
   const id = new URL(request.url).searchParams.get('id');
   if (!id) return genericError(400);
   if (!(await deleteSlot(id))) return genericError(404);

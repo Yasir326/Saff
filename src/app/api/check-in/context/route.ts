@@ -1,6 +1,6 @@
 import { genericError, privateJson } from '@/lib/http';
 import { verifyPresenceToken } from '@/lib/presence';
-import { venueCheckInView } from '@/lib/services/sessions';
+import { scheduledVenueView, venueCheckInView } from '@/lib/services/sessions';
 import { sessionBundle } from '@/lib/store/gateway';
 
 export async function GET(request: Request) {
@@ -18,8 +18,13 @@ export async function GET(request: Request) {
     venue = bundle.venue.slug;
     acceptedToken = token;
   }
-  if (!venue) return genericError(400);
+  if (!venue) return privateJson({ chooseVenue: true, selfReported: true });
+  if (!token) {
+    const scheduled = await scheduledVenueView(venue);
+    if (!scheduled) return genericError(404);
+    return privateJson(scheduled);
+  }
   const view = await venueCheckInView(venue);
   if (!view) return genericError(404);
-  return privateJson({ ...view, presenceToken: acceptedToken });
+  return privateJson({ ...view, presenceToken: acceptedToken, selfReported: false });
 }

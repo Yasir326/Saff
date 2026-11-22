@@ -5,7 +5,8 @@ import type { PrayerSlot } from '../timetable';
 import type { RosterRecord } from '../roster';
 import * as memory from './memory';
 import * as sql from './sql';
-import type { Release, ReleaseRow, RosterSyncRun } from './types';
+import { UNLISTED_VENUE, type Release, type ReleaseRow, type RosterSyncRun, type Venue } from './types';
+import type { VenueWrite } from './sql';
 
 function syntheticOnly<T>(value: T): T {
   if (!isSyntheticMode()) throw new Error('Memory store is disabled when SAFF_DATA_MODE=postgres');
@@ -42,6 +43,11 @@ export const activeMembershipAt = (memberId: string, atIso: string) =>
 export const getVenueBySlug = (slug: string) =>
   isSyntheticMode() ? Promise.resolve(memory.getVenueBySlug(slug)) : sql.getVenueBySlug(slug);
 
+export async function getVenueAnySlug(slug: string) {
+  if (isSyntheticMode()) return memory.getStore().venues.find((venue) => venue.slug === slug);
+  return sql.getVenueAnySlug(slug);
+}
+
 export async function getVenueById(id: string) {
   if (isSyntheticMode()) return memory.getStore().venues.find((venue) => venue.id === id);
   return sql.getVenueById(id);
@@ -52,11 +58,79 @@ export async function listVenues() {
   return sql.listVenues();
 }
 
+export async function listOpenVenues() {
+  const venues = await listVenues();
+  return venues.filter((venue) => venue.active && venue.verificationStatus === 'verified');
+}
+
+export async function insertVenueRecord(input: VenueWrite) {
+  if (!isSyntheticMode()) return sql.insertVenueRecord(input);
+  const store = syntheticOnly(memory.getStore());
+  if (store.venues.some((venue) => venue.slug === input.slug)) throw new Error('slug_taken');
+  const venue: Venue = {
+    ...UNLISTED_VENUE,
+    id: randomUUID(),
+    slug: input.slug,
+    label: input.label,
+    active: input.active,
+    addressLine1: input.addressLine1,
+    addressLine2: input.addressLine2,
+    city: input.city,
+    postcode: input.postcode,
+    countryCode: input.countryCode,
+    venueType: input.venueType,
+    qiadatScope: input.qiadatScope,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    coordinateSource: input.latitude == null ? null : input.coordinateSource,
+    verificationStatus: input.verificationStatus,
+    timezone: input.timezone,
+    updatedAt: new Date().toISOString(),
+  };
+  store.venues.push(venue);
+  return venue;
+}
+
+export async function updateVenueRecord(id: string, input: VenueWrite) {
+  if (!isSyntheticMode()) return sql.updateVenueRecord(id, input);
+  const venue = memory.getStore().venues.find((item) => item.id === id);
+  if (!venue) return undefined;
+  if (memory.getStore().venues.some((item) => item.slug === input.slug && item.id !== id)) throw new Error('slug_taken');
+  Object.assign(venue, {
+    slug: input.slug,
+    label: input.label,
+    active: input.active,
+    addressLine1: input.addressLine1,
+    addressLine2: input.addressLine2,
+    city: input.city,
+    postcode: input.postcode,
+    countryCode: input.countryCode,
+    venueType: input.venueType,
+    qiadatScope: input.qiadatScope,
+    latitude: input.latitude,
+    longitude: input.longitude,
+    coordinateSource: input.latitude == null ? null : input.coordinateSource,
+    verificationStatus: input.verificationStatus,
+    timezone: input.timezone,
+    updatedAt: new Date().toISOString(),
+  });
+  return venue;
+}
+
+export async function archiveVenue(id: string, staffId: string | null) {
+  if (!isSyntheticMode()) return sql.archiveVenue(id, staffId);
+  const venue = memory.getStore().venues.find((item) => item.id === id);
+  if (!venue) return undefined;
+  venue.active = false;
+  venue.updatedAt = new Date().toISOString();
+  return venue;
+}
+
 export async function insertVenue(slug: string, label: string, slots: Omit<PrayerSlot, 'id'>[]) {
   if (!isSyntheticMode()) return sql.insertVenue(slug, label, slots);
   const store = syntheticOnly(memory.getStore());
   if (store.venues.some((venue) => venue.slug === slug)) throw new Error('slug_taken');
-  const venue = { id: randomUUID(), slug, label, active: true };
+  const venue: Venue = { ...UNLISTED_VENUE, id: randomUUID(), slug, label, active: true };
   store.venues.push(venue);
   for (const slot of slots) store.prayerSlots.push({ ...slot, id: randomUUID() });
   return venue;
@@ -171,6 +245,7 @@ export async function recordSalatCredits(input: {
   date: string;
   prayers: { prayer: 'fajr' | 'zuhr' | 'asr' | 'maghrib' | 'isha'; time: string }[];
   sessionId?: string;
+  verificationMethod?: 'self_reported' | 'presence';
 }) {
   if (!isSyntheticMode()) return sql.recordSalatCredits(input);
   return memory.recordSalatCredits(input);

@@ -1,18 +1,11 @@
-import { z } from 'zod';
 import { genericError, privateJson, validateOrigin } from '@/lib/http';
+import { venueBodySchema, venueWrite } from '@/lib/venue-input';
 import { getStaffSession, requireStaff, touchAudit } from '@/lib/services/auth';
-import { createVenue, listVenues } from '@/lib/services/sessions';
-
-const bodySchema = z
-  .object({
-    slug: z.string().regex(/^[a-z0-9-]+$/).min(2).max(64),
-    label: z.string().min(2).max(120),
-  })
-  .strict();
+import { insertVenueRecord, listVenues } from '@/lib/store/gateway';
 
 export async function GET() {
   const staff = await getStaffSession();
-  if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
+  if (!requireStaff(staff, ['regional', 'organiser', 'operator', 'local'])) return genericError(403);
   return privateJson({ venues: await listVenues() });
 }
 
@@ -26,10 +19,12 @@ export async function POST(request: Request) {
   } catch {
     return genericError(400);
   }
-  const parsed = bodySchema.safeParse(json);
+  const parsed = venueBodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
+  const write = venueWrite(parsed.data, staff?.id ?? null);
+  if (!write.ok) return genericError(400);
   try {
-    const venue = await createVenue(parsed.data.slug, parsed.data.label);
+    const venue = await insertVenueRecord(write.value);
     await touchAudit('venue.create', staff, venue.id);
     return privateJson({ venue });
   } catch {

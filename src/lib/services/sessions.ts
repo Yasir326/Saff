@@ -1,7 +1,8 @@
 import 'server-only';
 import { londonDateString } from '../periods';
 import { issuePresenceToken } from '../presence';
-import { applicableSlots, defaultTimetable, resolveCheckIn, unavailableCopy, windowBounds } from '../timetable';
+import { applicableSlots, defaultTimetable, resolveCheckIn, resolveScheduledCheckIn, unavailableCopy, windowBounds } from '../timetable';
+import { isOpenForCheckIn } from '../venues';
 import {
   getVenueBySlug,
   insertEventSession,
@@ -76,7 +77,50 @@ export async function listVenues() {
 }
 
 export async function createVenue(slug: string, label: string) {
-  return insertVenue(slug, label, defaultTimetable('pending'));
+  return insertVenue(slug, label, []);
+}
+
+export async function ensureRegionalVenue() {
+  const existing = await getVenueBySlug('north-west');
+  if (existing) return existing;
+  return insertVenue('north-west', 'North West', defaultTimetable('north-west'));
+}
+
+export async function regionalCheckInView(now = new Date()) {
+  const venue = await ensureRegionalVenue();
+  const view = await venueCheckInView(venue.slug, now);
+  if (!view) return null;
+  return { ...view, selfReported: true as const };
+}
+
+export async function scheduledVenueView(venueSlug: string, now = new Date()) {
+  const venue = await getVenueBySlug(venueSlug);
+  if (!venue || !isOpenForCheckIn(venue)) return null;
+  const detection = resolveScheduledCheckIn(await listSlots(venue.id), venue.id, now);
+  return {
+    venueId: venue.id,
+    venueSlug: venue.slug,
+    venueLabel: venue.label,
+    presenceToken: null as string | null,
+    selfReported: true as const,
+    available: detection.available,
+    date: detection.date,
+    prayers: detection.available
+      ? detection.slots.map((slot) => ({
+          prayer: slot.prayer,
+          label: slot.displayLabel,
+          time: slot.time,
+          ...windowBounds(slot),
+        }))
+      : [],
+    credits: detection.available ? detection.credits : 0,
+    next: detection.available ? null : detection.next,
+    message: detection.available
+      ? null
+      : detection.next
+        ? unavailableCopy(detection.next, detection.date)
+        : 'This mosque has no prayer times yet, so check-in is unavailable.',
+  };
 }
 
 export async function venueCheckInView(venueSlug: string, now = new Date()) {

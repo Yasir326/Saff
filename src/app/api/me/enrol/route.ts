@@ -8,7 +8,7 @@ const bodySchema = z.object({ token: z.string().min(10).max(512) }).strict();
 export async function POST(request: Request) {
   if (!validateOrigin(request)) return genericError(403);
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
-  const limited = rateLimit(`enrol:${ip}`, 10, 60_000);
+  const limited = await rateLimit(`enrol:${ip}`, 10, 60_000);
   if (!limited.ok) {
     return privateJson(
       { error: 'Too many attempts.' },

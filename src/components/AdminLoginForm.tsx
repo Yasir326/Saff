@@ -32,6 +32,7 @@ export function AdminLoginForm({ mode }: { mode: 'synthetic' | 'postgres' }) {
   }
 
   return (
+    <>
     <form onSubmit={onSubmit} style={{ display: 'grid', gap: '0.75rem', maxWidth: 360 }}>
       {mode === 'synthetic' ? (
         <>
@@ -85,9 +86,31 @@ export function AdminLoginForm({ mode }: { mode: 'synthetic' | 'postgres' }) {
       <p className="saff-muted" style={{ fontSize: '0.85rem', margin: 0 }}>
         {mode === 'synthetic'
           ? 'Synthetic test sign-in. This token is not accepted when the database is connected.'
-          : 'Sign in with your Supabase administrator account. A staff role is checked on the server.'}
+          : 'Sign in with your Supabase administrator account. New accounts cannot be created here.'}
       </p>
       <p role="status">{message}</p>
     </form>
+    {mode === 'postgres' ? (
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!email) {
+            setMessage('Enter your email to receive a reset link.');
+            return;
+          }
+          await fetch('/api/admin/recover', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email }),
+          });
+          setMessage('If that account exists, a password reset link has been sent.');
+        }}
+        style={{ marginTop: '0.75rem' }}
+      >
+        <button className="saff-btn saff-btn-secondary" type="submit">Email a password reset</button>
+      </form>
+    ) : null}
+    </>
   );
 }

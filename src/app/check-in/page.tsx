@@ -1,7 +1,7 @@
 import { CheckInForm } from '@/components/CheckInForm';
+import { VenueChooser } from '@/components/VenueChooser';
 import { isSyntheticMode } from '@/lib/config';
 import { verifyPresenceToken } from '@/lib/presence';
-import { defaultTimetable, resolveCheckIn, unavailableCopy } from '@/lib/timetable';
 import { getVenueById } from '@/lib/store/gateway';
 
 export default async function CheckInTokenPage({
@@ -11,18 +11,9 @@ export default async function CheckInTokenPage({
 }) {
   const { t } = await searchParams;
   if (!t) {
-    const now = new Date();
-    const slots = defaultTimetable('regional').map((slot, index) => ({ ...slot, id: `regional-${index}` }));
-    const detection = resolveCheckIn(slots, 'regional', now);
     return (
-      <main>
-        <CheckInForm
-          venueSlug=""
-          standby={{
-            labels: detection.available ? detection.slots.map((slot) => slot.displayLabel) : [],
-            message: detection.available ? null : unavailableCopy(detection.next, detection.date),
-          }}
-        />
+      <main className="check-in-stage">
+        <VenueChooser />
         {process.env.NODE_ENV !== 'production' ? (
           <p className="saff-muted" style={{ maxWidth: 420, margin: '1rem auto 0' }}>
             <a href="/dev/check-in">Test the full check-in</a>
@@ -53,7 +44,7 @@ export default async function CheckInTokenPage({
   }
 
   return (
-    <main>
+    <main className="check-in-stage">
       <CheckInForm
         venueSlug={venue.slug}
         presenceToken={t}

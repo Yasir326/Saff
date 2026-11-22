@@ -19,7 +19,7 @@ export default async function VenueCheckInPage({
   }
 
   return (
-    <main>
+    <main className="check-in-stage">
       {match.label.includes('Demo') && (
         <p className="saff-muted" style={{ marginBottom: '0.75rem' }}>
           Demo venue — not a live production check-in.

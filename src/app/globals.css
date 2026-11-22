@@ -194,6 +194,22 @@ a:hover {
     gap: 0.7rem 1rem;
     font-size: 0.95rem;
   }
+
+  .saff-shell:has(.check-in-stage) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    padding-left: 0.7rem;
+    padding-right: 0.7rem;
+  }
+
+  .check-in-stage {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: safe center;
+    padding-bottom: 1.25rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

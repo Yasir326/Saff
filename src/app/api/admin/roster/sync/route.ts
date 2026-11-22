@@ -45,7 +45,7 @@ export async function POST(request: Request) {
   if (!validateOrigin(request)) return genericError(403);
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'operator'])) return genericError(403);
-  const limited = rateLimit(`roster-sync:${staff.id}`, 5, 60_000);
+  const limited = await rateLimit(`roster-sync:${staff.id}`, 5, 60_000);
   if (!limited.ok) {
     return privateJson(
       { error: 'Too many sync attempts.' },

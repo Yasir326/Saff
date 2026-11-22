@@ -17,6 +17,10 @@
 /.next/
 /out/
 
+# generated phone-test QR codes
+/saff-check-in.png
+/saff-check-in.svg
+
 # production
 /build
 

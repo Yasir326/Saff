@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   const staff = await getStaffSession();
   if (!requireStaff(staff, ['regional', 'organiser', 'operator'])) return genericError(403);
 
-  const limited = rateLimit(`admin-enrol:${staff.id}`, 30, 60_000);
+  const limited = await rateLimit(`admin-enrol:${staff.id}`, 30, 60_000);
   if (!limited.ok) {
     return privateJson(
       { error: 'Too many attempts.' },

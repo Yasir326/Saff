@@ -212,6 +212,81 @@ export function checkInWindowCopy(slots: ResolvedSlot[]): string {
   return `This check-in counts as ${counted}, the closest prayer at ${slots[0].time}.`;
 }
 
+function windowContains(slot: PrayerSlot, minutes: number): boolean {
+  const at = timeToMinutes(slot.time);
+  const start = at - slot.windowBeforeMin;
+  const end = at + slot.windowAfterMin;
+  if (start >= 0 && end <= 1440) return minutes >= start && minutes < end;
+  const opens = ((start % 1440) + 1440) % 1440;
+  const closes = ((end % 1440) + 1440) % 1440;
+  if (opens === closes) return true;
+  if (opens < closes) return minutes >= opens && minutes < closes;
+  return minutes >= opens || minutes < closes;
+}
+
+function openGroups(daySlots: PrayerSlot[], minutes: number): PrayerSlot[][] {
+  const seen = new Set<string>();
+  const groups: PrayerSlot[][] = [];
+  for (const slot of daySlots) {
+    const key = slot.combineGroup ?? `solo:${slot.prayer}`;
+    if (seen.has(key) || !windowContains(slot, minutes)) continue;
+    seen.add(key);
+    groups.push(expandGroup(daySlots, [slot]));
+  }
+  return groups;
+}
+
+/** Salat check-in is available only inside the selected venue's configured window. */
+export function resolveScheduledCheckIn(all: PrayerSlot[], venueId: string, now = new Date()): Detection {
+  const clock = londonClock(now);
+  const today = applicableSlots(all, venueId, clock.date, clock.isFriday);
+  const groups = openGroups(today, clock.minutes);
+  if (groups.length > 0) {
+    const best = groups
+      .map((group) => ({ group, time: timeToMinutes(group[0].time) }))
+      .sort((a, b) => Math.abs(a.time - clock.minutes) - Math.abs(b.time - clock.minutes) || b.time - a.time)[0];
+    const slots = withLabels(best.group);
+    return { available: true, date: clock.date, slots, credits: slots.length };
+  }
+  const later = nextOnDay(today, clock.date, clock.minutes);
+  if (later) return { available: false, date: clock.date, next: later };
+  const tomorrow = addCalendarDays(clock.date, 1);
+  const tomorrowFriday = londonClock(new Date(`${tomorrow}T12:00:00Z`)).isFriday;
+  const tomorrowSlots = applicableSlots(all, venueId, tomorrow, tomorrowFriday);
+  return { available: false, date: clock.date, next: nextOnDay(tomorrowSlots, tomorrow, -1) };
+}
+
+function rangesOverlap(a: PrayerSlot, b: PrayerSlot): boolean {
+  const aTo = a.effectiveTo ?? '9999-12-31';
+  const bTo = b.effectiveTo ?? '9999-12-31';
+  return a.effectiveFrom < bTo && b.effectiveFrom < aTo;
+}
+
+/** Rejects overlapping versions and combined prayers that do not share a time. */
+export function slotChangeError(existing: PrayerSlot[], candidate: PrayerSlot): string | null {
+  const clash = existing.find(
+    (slot) =>
+      slot.id !== candidate.id &&
+      slot.venueId === candidate.venueId &&
+      slot.prayer === candidate.prayer &&
+      slot.dayKind === candidate.dayKind &&
+      slot.override === candidate.override &&
+      rangesOverlap(slot, candidate),
+  );
+  if (clash) return 'That prayer already has a timetable covering these dates.';
+  if (!candidate.combineGroup) return null;
+  const partner = existing.find(
+    (slot) =>
+      slot.id !== candidate.id &&
+      slot.venueId === candidate.venueId &&
+      slot.dayKind === candidate.dayKind &&
+      slot.combineGroup === candidate.combineGroup &&
+      slot.time !== candidate.time &&
+      rangesOverlap(slot, candidate),
+  );
+  return partner ? 'Combined prayers must use the same congregational time.' : null;
+}
+
 export function resolveCheckIn(all: PrayerSlot[], venueId: string, now = new Date()): Detection {
   const clock = londonClock(now);
   const today = applicableSlots(all, venueId, clock.date, clock.isFriday);

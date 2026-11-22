@@ -11,6 +11,20 @@ const bodySchema = z
   })
   .strict();
 
+export async function GET(request: Request) {
+  if (!featureFlags().release) return genericError(503);
+  const auth = request.headers.get('authorization');
+  if (auth !== `Bearer ${getCronSecret()}`) return genericError(403);
+  const releases = [];
+  for (const period of ['day', 'week', 'month', 'year'] as const) {
+    releases.push(await buildAndApproveRelease({ period }));
+  }
+  return privateJson({
+    count: releases.length,
+    periods: releases.map((release) => release.period),
+  });
+}
+
 export async function POST(request: Request) {
   if (!featureFlags().release) return genericError(503);
   const auth = request.headers.get('authorization');

@@ -5,20 +5,21 @@ import { dataMode, getAimsHmacKey } from '../config';
 import { addCalendarDays, londonDateString, londonLocalToUtc, weekRange } from '../periods';
 import { QIADATS } from '../qiadats';
 import { defaultTimetable, type Prayer } from '../timetable';
-import type {
-  Attendance,
-  BadgeNotification,
-  EnrolmentToken,
-  Member,
-  MemberBadge,
-  MemberDevice,
-  Membership,
-  Release,
-  ReleaseRow,
-  RosterSyncRun,
-  Session,
-  StoreState,
-  Venue,
+import {
+  UNLISTED_VENUE,
+  type Attendance,
+  type BadgeNotification,
+  type EnrolmentToken,
+  type Member,
+  type MemberBadge,
+  type MemberDevice,
+  type Membership,
+  type Release,
+  type ReleaseRow,
+  type RosterSyncRun,
+  type Session,
+  type StoreState,
+  type Venue,
 } from './types';
 
 type GlobalStore = { __saffStore?: StoreState };
@@ -89,6 +90,7 @@ function seed(state: StoreState) {
   }
 
   const venue: Venue = {
+    ...UNLISTED_VENUE,
     id: randomUUID(),
     slug: 'demo-mosque',
     label: 'Demo Mosque (not live)',

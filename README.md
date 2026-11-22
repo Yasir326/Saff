@@ -52,9 +52,17 @@ Synthetic AIMS IDs live only in `config/members.example.csv` for local sync demo
 - Public/admin reports use the same released snapshot + suppression rules
 - Cron stubs: `POST /api/jobs/roster-sync` and `POST /api/jobs/release` with `Authorization: Bearer $CRON_SECRET`
 
-## Production follow-ups
+## Deployment
 
-1. Apply `db/schema.sql` on disposable Supabase/Postgres and replace the in-memory store with `pg` transactions per `db/transaction.md`
-2. Wire Google Sheets read-only sync + Supabase Auth (staff MFA)
-3. Run the acceptance matrix in `saff_develoer_pack/tests/acceptance.md`
-4. Complete privacy / DPIA gates before any real roster
+Production runs on Vercel with `SAFF_DATA_MODE=postgres` and `APP_BASE_URL` set to the https address. Use a separate Supabase project and `DATABASE_URL` from development. Copy the variables in `config/.env.example`. PostgreSQL connections verify the server certificate against `supabase/certs/prod-ca-2021.crt`. Set `DATABASE_SSL_CA_BASE64` only when a host needs an additional certificate.
+
+- The permanent North West QR code is `APP_BASE_URL/check-in`. It has no expiry and does not change when a mosque is added. Administrators download PNG, SVG, and an A4 poster from `/admin/qr`. For a phone on the same Wi-Fi, `node scripts/regional-qr.mjs http://192.168.x.y:3000` writes a local test code. A localhost code only works on the computer running the app.
+- `/check-in` is public. Do not put Vercel Deployment Protection in front of it. The member chooses an active, verified mosque, or asks for the nearest one. That choice is remembered on the device and can be changed. It does not change the member's Qiadat. Prayer times come from that mosque's timetable, and only inside its check-in window. Attendance is self-reported. The five candidate mosques stay hidden until a regional administrator verifies them.
+- `SAFF_ENABLE_DEV_VENUE=true` is refused in production. A private home venue is created through the local admin form and is never written into the seed.
+- Venue sessions and presence tokens remain for a later verification method. They are not required by the permanent QR code.
+- Administrators sign in with Supabase email and password. Turn off public sign-ups in the Supabase Auth settings. A row in `saff_private.staff_roles` is required. MFA is mandatory before the dashboard opens. Password reset is sent from the sign-in page.
+- Regional and operator roles see every Qiadat. A local role sees only `qiadat_scope`. Reports and Excel/CSV downloads are aggregates. They never include names, AIMS IDs, or a person's attendance. Downloads are audited.
+- Vercel cron calls `GET /api/jobs/roster-sync` daily at 02:15 UTC and `GET /api/jobs/release` at 02:45 UTC. Both require `Authorization: Bearer $CRON_SECRET`. The roster job still holds a first import or a suspicious drop for review.
+- `/dev/check-in`, `/check-in/preview`, and `/api/dev/*` are unavailable in production. Synthetic mode is rejected in production.
+
+This repository is prepared for that deployment. Creating the production database, Auth users, and DNS remains an owner step. Do not point production at the development database.

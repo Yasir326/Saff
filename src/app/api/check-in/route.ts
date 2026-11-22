@@ -9,7 +9,7 @@ const bodySchema = z
   .object({
     aimsId: z.string().min(1).max(32),
     venueId: z.string().uuid(),
-    presenceToken: z.string().min(10).max(2048),
+    presenceToken: z.string().min(10).max(2048).optional(),
   })
   .strict();
 
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   if (!validateOrigin(request)) return genericError(403);
 
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
-  const ipLimit = rateLimit(`checkin:ip:${ip}`, 30, 60_000);
+  const ipLimit = await rateLimit(`checkin:ip:${ip}`, 30, 60_000);
   if (!ipLimit.ok) {
     return privateJson(
       { error: 'Too many attempts. Please wait and try again.' },
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
 
-  const deviceLimit = rateLimit(`checkin:device:${ip}:${parsed.data.venueId}`, 10, 60_000);
+  const deviceLimit = await rateLimit(`checkin:device:${ip}:${parsed.data.venueId}`, 10, 60_000);
   if (!deviceLimit.ok) {
     return privateJson(
       { error: 'Too many attempts. Please wait and try again.' },

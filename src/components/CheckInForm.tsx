@@ -25,6 +25,7 @@ type Context = {
   venueId: string;
   venueLabel: string;
   presenceToken: string | null;
+  selfReported?: boolean;
   available: boolean;
   prayers: PrayerLine[];
   credits: number;
@@ -65,6 +66,7 @@ export function CheckInForm({
           venueId: '',
           venueLabel: '',
           presenceToken: null,
+          selfReported: true,
           available: standby.labels.length > 0,
           prayers: standby.labels.map((label) => ({ prayer: label, label, time: '' })),
           credits: standby.labels.length,
@@ -81,10 +83,11 @@ export function CheckInForm({
   const [success, setSuccess] = useState<{ prayers: string[]; total: number; badges: BadgeDefinition[]; visitor: boolean } | null>(null);
 
   const loadContext = useCallback(async () => {
-    const query = presenceToken
-      ? `t=${encodeURIComponent(presenceToken)}`
-      : `venue=${encodeURIComponent(venueSlug)}`;
-    const response = await fetch(`/api/check-in/context?${query}`, {
+    const params = new URLSearchParams();
+    if (presenceToken) params.set('t', presenceToken);
+    else if (venueSlug) params.set('venue', venueSlug);
+    const query = params.toString();
+    const response = await fetch(`/api/check-in/context${query ? `?${query}` : ''}`, {
       cache: 'no-store',
     });
     if (!response.ok) throw new Error('context');
@@ -115,13 +118,16 @@ export function CheckInForm({
     };
   }, [loadContext, presenceToken, standbyKey]);
 
-  async function submitCheckIn(id: string, token: string, venueId: string) {
-    const response = await fetch('/api/check-in', {
+  async function submitCheckIn(id: string, token: string | null, venueId: string) {
+    const selfReported = !token;
+    const response = await fetch(selfReported ? '/api/check-in/self-reported' : '/api/check-in', {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ aimsId: id.trim(), venueId, presenceToken: token }),
+      body: JSON.stringify(
+        selfReported ? { aimsId: id.trim(), venueId } : { aimsId: id.trim(), venueId, presenceToken: token },
+      ),
     });
     if (!response.ok) throw new Error('Unable to check in.');
     const data = (await response.json()) as CheckinResponse;
@@ -174,7 +180,7 @@ export function CheckInForm({
   async function checkIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    if (!context?.presenceToken || !context.available) {
+    if ((!context?.presenceToken && !context?.selfReported) || !context.available) {
       setMessage(
         context?.available
           ? "Use the organiser's session QR to record this check-in."
@@ -258,7 +264,7 @@ export function CheckInForm({
           </button>
         </div>
       </form>
-      {!presenceToken && !context?.presenceToken && !message ? (
+      {context && !context.selfReported && !context.presenceToken && !message ? (
         <p className={`${styles.hint} saff-muted`}>Scan the organiser&apos;s session QR in the mosque to record it.</p>
       ) : null}
       <p className={styles.status} role="status" aria-live="polite">

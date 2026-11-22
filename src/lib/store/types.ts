@@ -21,12 +21,47 @@ export type Membership = {
   effectiveTo: string | null;
 };
 
+export type VenueType = 'mosque' | 'salat_centre' | 'community_centre';
+export type VenueVerification = 'pending_verification' | 'verified' | 'rejected';
+
 export type Venue = {
   id: string;
   slug: string;
   label: string;
   active: boolean;
+  addressLine1: string;
+  addressLine2: string | null;
+  city: string;
+  postcode: string;
+  countryCode: string;
+  venueType: VenueType;
+  /** Administrative association only. It never credits a member's Qiadat. */
+  qiadatScope: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  coordinateSource: string | null;
+  coordinateCheckedAt: string | null;
+  verificationStatus: VenueVerification;
+  timezone: string;
+  updatedAt: string | null;
 };
+
+export const UNLISTED_VENUE = {
+  addressLine1: 'Address not recorded',
+  addressLine2: null,
+  city: 'Unlisted',
+  postcode: 'M1 1AE',
+  countryCode: 'GB',
+  venueType: 'mosque',
+  qiadatScope: null,
+  latitude: null,
+  longitude: null,
+  coordinateSource: null,
+  coordinateCheckedAt: null,
+  verificationStatus: 'pending_verification',
+  timezone: 'Europe/London',
+  updatedAt: null,
+} as const satisfies Omit<Venue, 'id' | 'slug' | 'label' | 'active'>;
 
 export type EventRow = {
   id: string;

@@ -2,6 +2,10 @@ import { getCronSecret } from '@/lib/config';
 import { genericError, privateJson } from '@/lib/http';
 import { proposeOrApplyRosterSync } from '@/lib/services/roster-sync';
 
+export async function GET(request: Request) {
+  return POST(request);
+}
+
 export async function POST(request: Request) {
   const auth = request.headers.get('authorization');
   if (auth !== `Bearer ${getCronSecret()}`) return genericError(403);
