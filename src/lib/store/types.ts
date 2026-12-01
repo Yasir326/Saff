@@ -6,11 +6,44 @@ export type EventKind = 'prayer' | 'sej' | 'tarbiyyat';
 export type SessionStatus = 'draft' | 'open' | 'closed' | 'cancelled';
 export type AttendanceStatus = 'present' | 'void';
 
+export type MemberCohort = 'khadim' | 'tifl';
+export type RegistrationSource = 'legacy_aims' | 'self_registered';
+
 export type Member = {
-  id: string;
-  aimsDigestHex: string;
-  keyVersion: number;
+  id: string; // internal UUID, not an authentication secret
+  cohort: MemberCohort | null; // NULL only for unconverted legacy rows
+  registrationSource: RegistrationSource;
   createdAt: string;
+  registrationDisabledAt: string | null;
+  guardianAttestedAt: string | null;
+  /** Legacy AIMS digest retained until contract-stage purge; null for self-registered. */
+  aimsDigestHex: string | null;
+  keyVersion: number | null;
+};
+
+export type SaffProfile = {
+  memberId: string;
+  qiadat: string;
+  cohort: MemberCohort;
+};
+
+export type CreateSaffProfileInput = {
+  qiadat: string;
+  cohort: MemberCohort;
+  sessionTokenHashHex: string;
+  sessionExpiresAt: Date;
+  recoveryTokenHashHex: string;
+  recoveryExpiresAt: Date;
+  guardianAttested: boolean;
+};
+
+export type ProfileRecoveryCode = {
+  memberId: string;
+  tokenHashHex: string;
+  createdAt: string;
+  rotatedAt: string | null;
+  lastRecoveredAt: string | null;
+  expiresAt: string;
 };
 
 export type Membership = {
@@ -94,6 +127,7 @@ export type Attendance = {
   memberId: string;
   sessionId: string;
   qiadat: string;
+  cohort: MemberCohort | null;
   salatOccurrenceId: string | null;
   status: AttendanceStatus;
   checkedInAt: string;
@@ -200,6 +234,7 @@ export type StoreState = {
   attendance: Attendance[];
   devices: MemberDevice[];
   enrolmentTokens: EnrolmentToken[];
+  recoveryCodes: ProfileRecoveryCode[];
   badges: MemberBadge[];
   notifications: BadgeNotification[];
   preferences: MemberPreferences[];

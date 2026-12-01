@@ -1,6 +1,5 @@
 {
   "crons": [
-    { "path": "/api/jobs/roster-sync", "schedule": "15 2 * * *" },
     { "path": "/api/jobs/release", "schedule": "45 2 * * *" }
   ]
 }

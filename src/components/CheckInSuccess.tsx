@@ -28,7 +28,7 @@ export function CheckInSuccess({
         <p className={styles.prayers}>{recorded}</p>
         <p className={styles.count}>
           {visitor
-            ? 'This AIMS ID is not on the North West register, so it is not added to the regional count.'
+            ? 'This check-in was acknowledged, but it is not added to the regional count.'
             : `${total} Salat this Khuddam year`}
         </p>
         <button type="button" className={styles.button} onClick={onDone}>

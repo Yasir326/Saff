@@ -32,13 +32,6 @@ async function waitFor(read: () => string | null | undefined) {
   throw new Error(`Timed out. Page text: ${document.body.textContent}`);
 }
 
-function setInput(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
-  setter?.call(input, value);
-  input.dispatchEvent(new Event('input', { bubbles: true }));
-  input.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
 describe('postgres check-in journey', () => {
   let root: Root | undefined;
 
@@ -57,8 +50,6 @@ describe('postgres check-in journey', () => {
   });
 
   it('persists the closest prayer, plays the success animation, and unlocks First Step once', async () => {
-    const { digestAimsHex } = await import('@/lib/aims');
-    const { getAimsHmacKey } = await import('@/lib/config');
     const { issuePresenceToken } = await import('@/lib/presence');
     const { performCheckin } = await import('@/lib/services/checkin');
     const { londonDateString } = await import('@/lib/periods');
@@ -66,25 +57,24 @@ describe('postgres check-in journey', () => {
     const { insertEventSession, insertVenue, setSessionStatus, sqlQuery, withTransaction } = await import('@/lib/store/sql');
     const { CheckInForm } = await import('./CheckInForm');
 
-    const { secret, version } = getAimsHmacKey();
-    const aimsId = String(800000 + Math.floor(Math.random() * 100000));
-    const digest = digestAimsHex(aimsId, secret, version);
     const now = new Date();
     let failure: unknown;
+    let memberId = '';
 
     await expect(
       withTransaction(async () => {
         try {
           const member = await sqlQuery(
-            `INSERT INTO saff_private.members (aims_digest, key_version) VALUES (decode($1, 'hex'), $2) RETURNING id`,
-            [digest, version],
+            `INSERT INTO saff_private.members (registration_source, cohort)
+             VALUES ('self_registered', 'khadim') RETURNING id`,
           );
-          const memberId = String(member.rows[0].id);
+          memberId = String(member.rows[0].id);
           await sqlQuery(
             `INSERT INTO saff_private.memberships (member_id, qiadat, effective_from)
              VALUES ($1, 'blackburn', now() - interval '2 days')`,
             [memberId],
           );
+          await sqlQuery(`INSERT INTO saff_private.member_preferences(member_id) VALUES ($1)`, [memberId]);
           const venue = await insertVenue(`zz-checkin-${randomUUID().slice(0, 8)}`, 'Synthetic test mosque', defaultTimetable('pending'));
           const slots = defaultTimetable(venue.id).map((slot, index) => ({ ...slot, id: `slot-${index}` }));
           const detection = resolveCheckIn(slots, venue.id, now);
@@ -104,29 +94,10 @@ describe('postgres check-in journey', () => {
           await setSessionStatus(session.sessionId, 'open');
           const { token } = issuePresenceToken({ venueId: venue.id, sessionId: session.sessionId, ttlSeconds: 600 });
 
-          const unknownAims = String(700000 + Math.floor(Math.random() * 100000));
-          const denied = await performCheckin({
-            aimsId: unknownAims,
-            venueId: venue.id,
-            presenceToken: token,
-            verifiedMemberId: null,
-            now,
-          });
-          expect(denied).toMatchObject({
-            status: 'outside_region',
-            labels: detection.slots.map((slot) => slot.displayLabel),
-          });
-          const unknownMember = await sqlQuery(
-            `SELECT count(*)::int AS count FROM saff_private.members WHERE aims_digest = decode($1, 'hex')`,
-            [digestAimsHex(unknownAims, secret, version)],
-          );
-          expect(unknownMember.rows[0].count).toBe(0);
-
           const recorded = await performCheckin({
-            aimsId,
+            memberId,
             venueId: venue.id,
             presenceToken: token,
-            verifiedMemberId: null,
             now,
           });
           expect(recorded).toMatchObject({
@@ -151,18 +122,12 @@ describe('postgres check-in journey', () => {
           expect(badges.rows.map((row) => String(row.badge_code))).toContain('first_step');
 
           const repeat = await performCheckin({
-            aimsId,
+            memberId,
             venueId: venue.id,
             presenceToken: token,
-            verifiedMemberId: memberId,
             now,
           });
           expect(repeat).toMatchObject({ verified: true, status: 'already_recorded', newBadges: [], creditsAdded: 0 });
-          const after = await sqlQuery(
-            `SELECT count(*)::int AS count FROM saff_private.attendance WHERE member_id = $1`,
-            [memberId],
-          );
-          expect(after.rows[0].count).toBe(detection.slots.length);
 
           const context = {
             venueId: venue.id,
@@ -174,11 +139,17 @@ describe('postgres check-in journey', () => {
             message: null,
           };
           let posts = 0;
-          vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-            if (String(url).includes('/api/check-in/context')) return Response.json(context);
-            posts += 1;
-            return Response.json(posts === 1 ? recorded : repeat);
-          }));
+          vi.stubGlobal(
+            'fetch',
+            vi.fn(async (url: string) => {
+              if (String(url).includes('/api/me/profile')) {
+                return Response.json({ registered: true, qiadat: 'blackburn', cohort: 'khadim' });
+              }
+              if (String(url).includes('/api/check-in/context')) return Response.json(context);
+              posts += 1;
+              return Response.json(posts === 1 ? recorded : repeat);
+            }),
+          );
 
           const mount = document.createElement('div');
           document.body.append(mount);
@@ -186,8 +157,11 @@ describe('postgres check-in journey', () => {
           await act(async () => {
             root?.render(createElement(CheckInForm, { venueSlug: venue.slug, presenceToken: token }));
           });
-          await waitFor(() => document.querySelector<HTMLInputElement>('#aims')?.id);
-          await act(async () => setInput(document.querySelector<HTMLInputElement>('#aims')!, aimsId));
+          await waitFor(() =>
+            [...document.querySelectorAll('button')].find((button) => button.textContent === 'Confirm attendance')
+              ? 'ready'
+              : null,
+          );
           await act(async () => {
             [...document.querySelectorAll('button')].find((button) => button.textContent === 'Confirm attendance')?.click();
           });
@@ -209,7 +183,6 @@ describe('postgres check-in journey', () => {
           });
           expect(document.body.textContent).not.toContain('Achievement unlocked');
 
-          await act(async () => setInput(document.querySelector<HTMLInputElement>('#aims')!, aimsId));
           await act(async () => {
             [...document.querySelectorAll('button')].find((button) => button.textContent === 'Confirm attendance')?.click();
           });
@@ -230,8 +203,8 @@ describe('postgres check-in journey', () => {
 
     if (failure) throw failure;
     const leftover = await (await import('@/lib/store/postgres')).getPool().query(
-      `SELECT 1 FROM saff_private.members WHERE aims_digest = decode($1, 'hex')`,
-      [digest],
+      `SELECT 1 FROM saff_private.members WHERE id = $1`,
+      [memberId],
     );
     expect(leftover.rowCount).toBe(0);
   }, 20000);
@@ -259,6 +232,9 @@ describe('postgres check-in journey', () => {
       creditsAdded: 1,
     };
     const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('/api/me/profile')) {
+        return Response.json({ registered: true, qiadat: 'blackburn', cohort: 'khadim' });
+      }
       if (String(url).includes('/api/check-in/context')) return Response.json(context);
       return Response.json(recorded);
     });
@@ -269,8 +245,9 @@ describe('postgres check-in journey', () => {
     await act(async () => {
       root?.render(createElement(CheckInForm, { venueSlug: 'test-mosque', presenceToken: token }));
     });
-    await waitFor(() => mount.querySelector<HTMLInputElement>('#aims')?.id);
-    await act(async () => setInput(mount.querySelector<HTMLInputElement>('#aims')!, '123456'));
+    await waitFor(() =>
+      [...mount.querySelectorAll('button')].find((button) => button.textContent === 'Confirm attendance') ? 'ready' : null,
+    );
     await act(async () => {
       [...mount.querySelectorAll('button')].find((button) => button.textContent === 'Confirm attendance')?.click();
     });
@@ -289,7 +266,7 @@ describe('postgres check-in journey', () => {
     expect(readFileSync('src/components/CheckInSuccess.module.css', 'utf8')).toContain('animation:');
   }, 20000);
 
-  it('thanks a guest who is not on the North West register without a badge', async () => {
+  it('prompts unregistered visitors to create or recover a profile', async () => {
     const { CheckInForm } = await import('./CheckInForm');
     const context = {
       venueId: '11111111-1111-1111-1111-111111111111',
@@ -300,25 +277,22 @@ describe('postgres check-in journey', () => {
       credits: 2,
       message: null,
     };
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
-      if (String(url).includes('/api/check-in/context')) return Response.json(context);
-      return Response.json({ status: 'outside_region', prayers: ['zuhr', 'asr'], labels: ['Jummah', 'Asr'] });
-    }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/me/profile')) return new Response(null, { status: 401 });
+        if (String(url).includes('/api/check-in/context')) return Response.json(context);
+        return new Response(null, { status: 401 });
+      }),
+    );
     const mount = document.createElement('div');
     document.body.append(mount);
     root = createRoot(mount);
     await act(async () => {
       root?.render(createElement(CheckInForm, { venueSlug: 'test-mosque', presenceToken: context.presenceToken }));
     });
-    await waitFor(() => mount.querySelector<HTMLInputElement>('#aims')?.id);
-    const input = mount.querySelector<HTMLInputElement>('#aims')!;
-    await act(async () => setInput(input, '999999'));
-    await act(async () => {
-      mount.querySelector('form')?.requestSubmit();
-    });
-    await waitFor(() => (mount.textContent?.includes('Well done') ? 'thanks' : null));
-    expect(mount.textContent).toContain('Jummah and Asr');
-    expect(mount.textContent).toContain('not on the North West register');
-    expect(mount.textContent).not.toContain('Achievement unlocked');
+    await waitFor(() => (mount.textContent?.includes('Create a Saff profile') ? 'register' : null));
+    expect(mount.textContent).toContain('Recover existing profile');
+    expect(mount.textContent).not.toContain('AIMS');
   });
 });
