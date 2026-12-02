@@ -291,8 +291,9 @@ describe('postgres check-in journey', () => {
     await act(async () => {
       root?.render(createElement(CheckInForm, { venueSlug: 'test-mosque', presenceToken: context.presenceToken }));
     });
-    await waitFor(() => (mount.textContent?.includes('Create a Saff profile') ? 'register' : null));
-    expect(mount.textContent).toContain('Recover existing profile');
+    await waitFor(() => (mount.textContent?.includes('Create profile and continue') ? 'register' : null));
+    expect(mount.textContent).toContain('Your Qiadat');
+    expect(mount.textContent).not.toContain('recovery code');
     expect(mount.textContent).not.toContain('AIMS');
   });
 });

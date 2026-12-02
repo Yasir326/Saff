@@ -54,6 +54,5 @@ export async function POST(request: Request) {
     recoveryExpiresAt,
   });
   await setMemberCookie(session, sessionExpiresAt);
-
-  return privateJson({ registered: true, recoveryCode: backup }, { status: 201 });
+  return privateJson({ registered: true }, { status: 201 });
 }

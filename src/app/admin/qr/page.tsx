@@ -19,7 +19,7 @@ export default async function RegionalQrPage() {
         <ol>
           <li>Scan this code with your phone camera.</li>
           <li>Choose the mosque. You can reuse the last one.</li>
-          <li>Enter your AIMS ID and confirm the prayer shown.</li>
+          <li>Choose your Qiadat if asked, then confirm the prayer shown.</li>
         </ol>
         <p className="poster-note">One code for every North West mosque. It does not expire. Attendance is self-reported.</p>
         <p className="poster-url">{url}</p>

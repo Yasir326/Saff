@@ -91,7 +91,7 @@ export async function reportToXlsx(report: AdminReport): Promise<Buffer> {
   const info = book.addWorksheet('Report Information');
   info.addRows([
     ['Attendance verification', 'Self-reported'],
-    ['Personal data', 'This workbook contains Qiadat aggregates only. It has no names, AIMS IDs, or individual histories.'],
+    ['Personal data', 'This workbook contains Qiadat aggregates only. It has no names or individual histories.'],
     ['Suppression', 'A Qiadat figure is withheld when it is too small, empty, or complete, using the published privacy rules.'],
     ['Generated for', `${report.period} from ${report.start} until ${report.end}`],
   ]);

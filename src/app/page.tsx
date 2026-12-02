@@ -24,7 +24,7 @@ export default function HomePage() {
           Stronger together in Salat.
         </p>
         <p className="saff-muted" style={{ margin: 0, maxWidth: '32rem', lineHeight: 1.55 }}>
-          Scan the mosque QR, enter your AIMS ID, and keep a private record of congregational prayer.
+          Scan the regional QR, choose your mosque, and keep a private record of congregational prayer.
           Shared reports show Qiadat participation only — never individual names.
         </p>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.5rem' }}>

@@ -1,19 +1,20 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { useRouter } from 'next/navigation';
 import { QIADATS, type QiadatSlug } from '@/lib/qiadats';
 
 export function RegisterForm({ atfalEnabled = false }: { atfalEnabled?: boolean }) {
+  const router = useRouter();
   const [qiadat, setQiadat] = useState<QiadatSlug>(QIADATS[0]?.slug ?? 'manchester-west');
   const [cohort, setCohort] = useState<'khadim' | 'tifl'>('khadim');
   const [guardianAttested, setGuardianAttested] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [recoveryCode, setRecoveryCode] = useState<string | null>(null);
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
-    if (busy || recoveryCode) return;
+    if (busy) return;
     setBusy(true);
     setMessage('');
     try {
@@ -35,51 +36,13 @@ export function RegisterForm({ atfalEnabled = false }: { atfalEnabled?: boolean 
         setMessage('Unable to create your profile. Check your choices and try again.');
         return;
       }
-      const data = (await response.json()) as { registered?: boolean; recoveryCode?: string };
-      if (data.recoveryCode) {
-        setRecoveryCode(data.recoveryCode);
-        setMessage('Profile created. Save your recovery code now — it is shown only once.');
-      } else {
-        setMessage('You already have a profile on this device.');
-      }
+      router.push('/check-in');
+      router.refresh();
     } catch {
       setMessage('Unable to create your profile. Please try again.');
     } finally {
       setBusy(false);
     }
-  }
-
-  if (recoveryCode) {
-    return (
-      <div className="saff-card" style={{ display: 'grid', gap: '0.85rem', maxWidth: 480 }}>
-        <h2 style={{ margin: 0 }}>Save your recovery code</h2>
-        <p className="saff-muted" style={{ margin: 0 }}>
-          This code restores your Saff profile on a new phone. Store it privately. Do not share it or put it in a URL.
-        </p>
-        <code
-          style={{
-            display: 'block',
-            wordBreak: 'break-all',
-            padding: '0.85rem',
-            background: '#f3f7f7',
-            borderRadius: 12,
-            fontSize: '0.95rem',
-          }}
-        >
-          {recoveryCode}
-        </code>
-        <button
-          type="button"
-          className="saff-btn saff-btn-secondary"
-          onClick={() => void navigator.clipboard?.writeText(recoveryCode)}
-        >
-          Copy recovery code
-        </button>
-        <a className="saff-btn" href="/check-in" style={{ textDecoration: 'none', textAlign: 'center' }}>
-          Continue to check-in
-        </a>
-      </div>
-    );
   }
 
   return (
@@ -149,9 +112,6 @@ export function RegisterForm({ atfalEnabled = false }: { atfalEnabled?: boolean 
       </button>
       <p role="status" aria-live="polite">
         {message}
-      </p>
-      <p className="saff-muted" style={{ margin: 0 }}>
-        Already registered on another device? <a href="/me/recover">Recover your profile</a>
       </p>
     </form>
   );

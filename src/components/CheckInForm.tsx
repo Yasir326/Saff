@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { QIADATS, type QiadatSlug } from '@/lib/qiadats';
 import { BadgeUnlockQueue } from './BadgeUnlockModal';
 import { badgeCatalog, type BadgeDefinition, type BadgeKey } from './badgeCatalog';
 import { CheckInSuccess } from './CheckInSuccess';
@@ -70,6 +71,7 @@ export function CheckInForm({
       : null,
   );
   const [registered, setRegistered] = useState<boolean | null>(null);
+  const [qiadat, setQiadat] = useState<QiadatSlug>(QIADATS[0]?.slug ?? 'manchester-west');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -200,6 +202,34 @@ export function CheckInForm({
     }
   }
 
+  async function createProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage('');
+    try {
+      const response = await fetch('/api/me/register', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ qiadat, cohort: 'khadim' }),
+      });
+      if (response.status === 503) {
+        setMessage('Self-registration is not enabled yet.');
+        return;
+      }
+      if (!response.ok) {
+        setMessage('Unable to create your profile. Please try again.');
+        return;
+      }
+      setRegistered(true);
+    } catch {
+      setMessage('Unable to create your profile. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const prayerLabel = context?.available
     ? context.prayers.map((prayer) => prayer.label).join(' and ')
     : null;
@@ -207,21 +237,40 @@ export function CheckInForm({
   if (registered === false) {
     return (
       <section className={styles.wrap}>
-        <h1 className={styles.title}>Create your Saff profile</h1>
-        <div className={styles.panel}>
-          <p className={styles.prayer}>{prayerLabel ? `Ready · ${prayerLabel}` : 'Register once, then check in'}</p>
-          <p className="saff-muted" style={{ margin: 0 }}>
-            Scan the regional QR, register once, choose your mosque, then confirm Salat. No AIMS ID is required.
-          </p>
-          <div className={styles.actions}>
-            <a className="saff-btn" href="/me/register" style={{ textDecoration: 'none' }}>
-              Create a Saff profile
-            </a>
-            <a className="saff-btn saff-btn-secondary" href="/me/recover" style={{ textDecoration: 'none' }}>
-              Recover existing profile
-            </a>
+        <h1 className={styles.title}>Almost ready</h1>
+        <form onSubmit={createProfile}>
+          <div className={styles.panel}>
+            <p className={styles.prayer}>
+              {context?.venueLabel ? `Mosque · ${context.venueLabel}` : prayerLabel ? `Ready · ${prayerLabel}` : 'Create your profile'}
+            </p>
+            <p className="saff-muted" style={{ margin: 0 }}>
+              Choose your Qiadat once. This is separate from the mosque you just selected. Your Saff ID is created automatically.
+            </p>
+            <label className={styles.label} htmlFor="qiadat">
+              Your Qiadat
+            </label>
+            <select
+              id="qiadat"
+              className={styles.input}
+              value={qiadat}
+              onChange={(event) => setQiadat(event.target.value as QiadatSlug)}
+              required
+              disabled={busy}
+            >
+              {QIADATS.map((item) => (
+                <option key={item.slug} value={item.slug}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <button className={styles.button} type="submit" disabled={busy}>
+              {busy ? 'Creating…' : 'Create profile and continue'}
+            </button>
           </div>
-        </div>
+        </form>
+        <p className={styles.status} role="status" aria-live="polite">
+          {message}
+        </p>
       </section>
     );
   }

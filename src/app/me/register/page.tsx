@@ -20,7 +20,7 @@ export default async function RegisterPage() {
       ) : (
         <>
           <p className="saff-muted">
-            Choose your Qiadat and cohort. No name, email, phone number or AIMS ID is collected.
+            Choose your Qiadat and cohort. No name, email or phone number is collected.
           </p>
           <RegisterForm atfalEnabled={atfalEnabled} />
         </>
