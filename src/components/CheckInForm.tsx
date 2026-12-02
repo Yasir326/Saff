@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { QIADATS, type QiadatSlug } from '@/lib/qiadats';
 import { BadgeUnlockQueue } from './BadgeUnlockModal';
 import { badgeCatalog, type BadgeDefinition, type BadgeKey } from './badgeCatalog';
 import { CheckInSuccess } from './CheckInSuccess';
@@ -34,8 +35,6 @@ type Context = {
 
 type CheckinResponse =
   | { status: 'unavailable'; message: string }
-  | { status: 'outside_region'; labels?: string[]; prayers?: string[] }
-  | { verified: false; status: 'verification_required' | 'submitted' }
   | {
       verified: true;
       status: 'checked_in' | 'already_recorded' | 'voided_contact_organiser';
@@ -48,17 +47,14 @@ type CheckinResponse =
 
 export function CheckInForm({
   venueSlug,
-  allowLocalVerify = false,
   presenceToken,
   standby,
-  initialAimsId = '',
 }: {
   venueSlug: string;
   allowLocalVerify?: boolean;
   presenceToken?: string;
   /** Closest prayer shown before a mosque QR is opened. It does not record attendance. */
   standby?: { labels: string[]; message: string | null };
-  initialAimsId?: string;
 }) {
   const [context, setContext] = useState<Context | null>(
     standby
@@ -74,13 +70,18 @@ export function CheckInForm({
         }
       : null,
   );
-  const [aimsId, setAimsId] = useState(initialAimsId);
+  const [registered, setRegistered] = useState<boolean | null>(null);
+  const [qiadat, setQiadat] = useState<QiadatSlug>(QIADATS[0]?.slug ?? 'manchester-west');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [needsVerify, setNeedsVerify] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [unlocked, setUnlocked] = useState<BadgeDefinition[]>([]);
   const [success, setSuccess] = useState<{ prayers: string[]; total: number; badges: BadgeDefinition[]; visitor: boolean } | null>(null);
+
+  const loadProfile = useCallback(async () => {
+    const response = await fetch('/api/me/profile', { credentials: 'same-origin', cache: 'no-store' });
+    setRegistered(response.ok);
+  }, []);
 
   const loadContext = useCallback(async () => {
     const params = new URLSearchParams();
@@ -101,6 +102,21 @@ export function CheckInForm({
   const standbyKey = standby ? `${standby.labels.join('|')}|${standby.message ?? ''}` : '';
 
   useEffect(() => {
+    let ignore = false;
+    const kick = window.setTimeout(() => {
+      void loadProfile()
+        .then(() => undefined)
+        .catch(() => {
+          if (!ignore) setRegistered(false);
+        });
+    }, 0);
+    return () => {
+      ignore = true;
+      window.clearTimeout(kick);
+    };
+  }, [loadProfile]);
+
+  useEffect(() => {
     if (!presenceToken && standbyKey) return;
     let ignore = false;
     const kick = window.setTimeout(() => {
@@ -118,47 +134,32 @@ export function CheckInForm({
     };
   }, [loadContext, presenceToken, standbyKey]);
 
-  async function submitCheckIn(id: string, token: string | null, venueId: string) {
+  async function submitCheckIn(token: string | null, venueId: string) {
     const selfReported = !token;
     const response = await fetch(selfReported ? '/api/check-in/self-reported' : '/api/check-in', {
       method: 'POST',
       credentials: 'same-origin',
       cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(
-        selfReported ? { aimsId: id.trim(), venueId } : { aimsId: id.trim(), venueId, presenceToken: token },
-      ),
+      body: JSON.stringify(selfReported ? { venueId } : { venueId, presenceToken: token }),
     });
+    if (response.status === 401) {
+      setRegistered(false);
+      setMessage('Register or recover your Saff profile to check in.');
+      return;
+    }
     if (!response.ok) throw new Error('Unable to check in.');
     const data = (await response.json()) as CheckinResponse;
     if (data.status === 'unavailable') {
-      setNeedsVerify(false);
       setMessage(data.message);
       await loadContext();
       return;
     }
-    if (data.status === 'outside_region') {
-      const recorded = data.labels?.length ? data.labels : ['this Salat'];
-      setNeedsVerify(false);
-      setProgress(null);
-      setUnlocked([]);
-      setAimsId('');
-      setMessage('Well done for checking in.');
-      setSuccess({ prayers: recorded, total: 0, badges: [], visitor: true });
-      return;
-    }
     if (!('verified' in data) || !data.verified) {
-      setNeedsVerify(data.status === 'verification_required');
-      setMessage(
-        data.status === 'verification_required'
-          ? 'This device is not verified yet. An AIMS ID on its own is not accepted.'
-          : 'Submission received. Verify your device to see personal progress.',
-      );
+      setMessage('Unable to check in. Please try again.');
       return;
     }
-    setNeedsVerify(false);
     setProgress(data.progress ?? null);
-    setAimsId('');
     const recorded = data.labels?.length ? data.labels : ['this Salat'];
     if (data.status === 'already_recorded') {
       setSuccess(null);
@@ -179,7 +180,7 @@ export function CheckInForm({
 
   async function checkIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || registered !== true) return;
     if ((!context?.presenceToken && !context?.selfReported) || !context.available) {
       setMessage(
         context?.available
@@ -191,10 +192,9 @@ export function CheckInForm({
     setBusy(true);
     setProgress(null);
     setUnlocked([]);
-    setNeedsVerify(false);
     setMessage('');
     try {
-      await submitCheckIn(aimsId, context.presenceToken, context.venueId);
+      await submitCheckIn(context.presenceToken, context.venueId);
     } catch {
       setMessage('Unable to check in. Please try again or speak with an organiser.');
     } finally {
@@ -202,25 +202,29 @@ export function CheckInForm({
     }
   }
 
-  async function verifyLocally() {
-    if (busy || !aimsId.trim() || !context?.presenceToken) return;
+  async function createProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setMessage('');
     try {
-      const response = await fetch('/api/dev/enrol', {
+      const response = await fetch('/api/me/register', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ aimsId: aimsId.trim() }),
+        body: JSON.stringify({ qiadat, cohort: 'khadim' }),
       });
-      if (!response.ok) {
-        setMessage('Unable to verify this AIMS on the local demo roster. Try 000001.');
+      if (response.status === 503) {
+        setMessage('Self-registration is not enabled yet.');
         return;
       }
-      setNeedsVerify(false);
-      await submitCheckIn(aimsId, context.presenceToken, context.venueId);
+      if (!response.ok) {
+        setMessage('Unable to create your profile. Please try again.');
+        return;
+      }
+      setRegistered(true);
     } catch {
-      setMessage('Unable to verify this device. Please try again.');
+      setMessage('Unable to create your profile. Please try again.');
     } finally {
       setBusy(false);
     }
@@ -230,36 +234,56 @@ export function CheckInForm({
     ? context.prayers.map((prayer) => prayer.label).join(' and ')
     : null;
 
+  if (registered === false) {
+    return (
+      <section className={styles.wrap}>
+        <h1 className={styles.title}>Almost ready</h1>
+        <form onSubmit={createProfile}>
+          <div className={styles.panel}>
+            <p className={styles.prayer}>
+              {context?.venueLabel ? `Mosque · ${context.venueLabel}` : prayerLabel ? `Ready · ${prayerLabel}` : 'Create your profile'}
+            </p>
+            <p className="saff-muted" style={{ margin: 0 }}>
+              Choose your Qiadat once. This is separate from the mosque you just selected. Your Saff ID is created automatically.
+            </p>
+            <label className={styles.label} htmlFor="qiadat">
+              Your Qiadat
+            </label>
+            <select
+              id="qiadat"
+              className={styles.input}
+              value={qiadat}
+              onChange={(event) => setQiadat(event.target.value as QiadatSlug)}
+              required
+              disabled={busy}
+            >
+              {QIADATS.map((item) => (
+                <option key={item.slug} value={item.slug}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <button className={styles.button} type="submit" disabled={busy}>
+              {busy ? 'Creating…' : 'Create profile and continue'}
+            </button>
+          </div>
+        </form>
+        <p className={styles.status} role="status" aria-live="polite">
+          {message}
+        </p>
+      </section>
+    );
+  }
+
   return (
     <section className={styles.wrap}>
-      <h1 className={styles.title}>Enter AIMS ID</h1>
+      <h1 className={styles.title}>Confirm attendance</h1>
       <form onSubmit={checkIn}>
         <div className={styles.panel}>
           <p className={styles.prayer}>
             {prayerLabel ? `Check in · ${prayerLabel}` : (context?.message ?? 'Checking the prayer…')}
           </p>
-          <label className={styles.label} htmlFor="aims">
-            AIMS ID
-          </label>
-          <input
-            id="aims"
-            className={styles.input}
-            name="aims"
-            value={aimsId}
-            placeholder="Enter your AIMS ID"
-            onChange={(e) => {
-              setAimsId(e.target.value);
-              setProgress(null);
-            }}
-            inputMode="numeric"
-            autoComplete="off"
-            type="text"
-            pattern="[0-9]{1,32}"
-            maxLength={32}
-            required
-            disabled={busy}
-          />
-          <button className={styles.button} type="submit" disabled={busy}>
+          <button className={styles.button} type="submit" disabled={busy || registered !== true}>
             {busy ? 'Confirming…' : 'Confirm attendance'}
           </button>
         </div>
@@ -270,21 +294,6 @@ export function CheckInForm({
       <p className={styles.status} role="status" aria-live="polite">
         {message}
       </p>
-      {needsVerify && (
-        <div style={{ display: 'grid', gap: '0.75rem' }}>
-          {allowLocalVerify && (
-            <>
-              <button type="button" className="saff-btn" onClick={verifyLocally} disabled={busy}>
-                Verify this device and check in
-              </button>
-              <p className="saff-muted" style={{ margin: 0, fontSize: '0.9rem' }}>
-                Local demo only. Seeded AIMS IDs are 000001–000011.
-              </p>
-            </>
-          )}
-          <a href="/me/enrol">I already have an enrolment code</a>
-        </div>
-      )}
       {progress && (
         <div className={styles.progress} aria-label="Your private attendance summary">
           <h2 style={{ fontSize: '1.15rem', marginBottom: '0.35rem' }}>

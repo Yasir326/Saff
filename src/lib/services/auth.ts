@@ -11,7 +11,15 @@ import {
 } from '../config';
 import { readStaffSession, signStaffSession, type StaffSessionClaims } from '../staff-cookie';
 import { createSupabaseServer } from '../supabase/server';
-import { audit, createDevice, findDevice, revokeDevice, staffRole, touchDevice } from '../store/gateway';
+import {
+  audit,
+  createDevice,
+  findDevice,
+  getSaffProfile,
+  revokeDevice,
+  staffRole,
+  touchDevice,
+} from '../store/gateway';
 
 const DEVICE_ABS_DAYS = 90;
 const DEVICE_IDLE_DAYS = 30;
@@ -24,22 +32,29 @@ export async function getVerifiedMember(): Promise<{ memberId: string; deviceId:
   if (!device) return null;
   const idleCutoff = Date.now() - DEVICE_IDLE_DAYS * 86400_000;
   if (Date.parse(device.lastSeenAt) < idleCutoff) return null;
+  const profile = await getSaffProfile(device.memberId);
+  if (!profile) return null;
   await touchDevice(device.id, new Date().toISOString());
   return { memberId: device.memberId, deviceId: device.id };
 }
 
-export async function setMemberSession(memberId: string): Promise<string> {
-  const token = newOpaqueToken(32);
-  const expiresAt = new Date(Date.now() + DEVICE_ABS_DAYS * 86400_000);
-  await createDevice(memberId, hashToken(token).toString('hex'), expiresAt);
+/** Cookie-only helper when the device row was already created in the same registration/recovery transaction. */
+export async function setMemberCookie(rawToken: string, expiresAt: Date): Promise<void> {
   const jar = await cookies();
-  jar.set(memberCookieName(), token, {
+  jar.set(memberCookieName(), rawToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
     expires: expiresAt,
   });
+}
+
+export async function setMemberSession(memberId: string): Promise<string> {
+  const token = newOpaqueToken(32);
+  const expiresAt = new Date(Date.now() + DEVICE_ABS_DAYS * 86400_000);
+  await createDevice(memberId, hashToken(token).toString('hex'), expiresAt);
+  await setMemberCookie(token, expiresAt);
   return token;
 }
 

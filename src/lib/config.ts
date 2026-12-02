@@ -111,6 +111,10 @@ export function featureFlags() {
     badges: process.env.FEATURE_BADGES !== '0',
     release: process.env.FEATURE_RELEASE !== '0',
     export: process.env.FEATURE_EXPORT !== '0',
+    /** Off by default until National IT approval. Set FEATURE_SELF_REGISTRATION=1 to enable. */
+    selfRegistration: process.env.FEATURE_SELF_REGISTRATION === '1',
+    /** Off by default pending approved guardian/safeguarding flow. */
+    atfalRegistration: process.env.FEATURE_ATFAL_REGISTRATION === '1',
   };
 }
 

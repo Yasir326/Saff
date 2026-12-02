@@ -7,7 +7,6 @@ import { performCheckin } from '@/lib/services/checkin';
 
 const bodySchema = z
   .object({
-    aimsId: z.string().min(1).max(32),
     venueId: z.string().uuid(),
     presenceToken: z.string().min(10).max(2048).optional(),
   })
@@ -16,6 +15,9 @@ const bodySchema = z
 export async function POST(request: Request) {
   if (!featureFlags().checkIn) return genericError(503, 'Check-in temporarily unavailable.');
   if (!validateOrigin(request)) return genericError(403);
+
+  const member = await getVerifiedMember();
+  if (!member) return genericError(401, 'Register or recover your profile.');
 
   const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? 'local';
   const ipLimit = await rateLimit(`checkin:ip:${ip}`, 30, 60_000);
@@ -35,7 +37,7 @@ export async function POST(request: Request) {
   const parsed = bodySchema.safeParse(json);
   if (!parsed.success) return genericError(400);
 
-  const deviceLimit = await rateLimit(`checkin:device:${ip}:${parsed.data.venueId}`, 10, 60_000);
+  const deviceLimit = await rateLimit(`checkin:member:${member.memberId}`, 10, 60_000);
   if (!deviceLimit.ok) {
     return privateJson(
       { error: 'Too many attempts. Please wait and try again.' },
@@ -43,22 +45,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const member = await getVerifiedMember();
   const result = await performCheckin({
-    aimsId: parsed.data.aimsId,
+    memberId: member.memberId,
     venueId: parsed.data.venueId,
     presenceToken: parsed.data.presenceToken,
-    verifiedMemberId: member?.memberId ?? null,
   });
 
   if ('error' in result) {
     if (result.error === 'conflict') return genericError(409);
     return genericError(400);
   }
-  if (result.status === 'unavailable' || result.status === 'outside_region') return privateJson(result);
-  if (!('verified' in result) || !result.verified) {
-    return privateJson({ status: result.status, verified: false });
-  }
+  if (result.status === 'unavailable') return privateJson(result);
   return privateJson({
     status: result.status,
     verified: true,

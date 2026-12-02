@@ -7,13 +7,12 @@ import styles from './DevCheckIn.module.css';
 export function DevCheckIn({
   token,
   venueSlug,
-  aimsId,
   prayers,
   alreadyRecorded,
 }: {
   token: string;
   venueSlug: string;
-  aimsId: string;
+  aimsId?: string;
   prayers: string[];
   alreadyRecorded: boolean;
 }) {
@@ -39,17 +38,17 @@ export function DevCheckIn({
       <aside className={styles.note}>
         <p className={styles.kicker}>Development check-in</p>
         <p>
-          This uses the real check-in. Test AIMS <strong>{aimsId}</strong> records {prayers.join(' and ')}.
+          This uses the real check-in flow with a Saff profile cookie. It records {prayers.join(' and ')}.
           {recorded
             ? ' It is already recorded today, so the badge will not play again.'
             : ' The first time unlocks First Step.'}
         </p>
-        <p>Any other AIMS ID gets Well done and is not saved.</p>
+        <p>Register or recover a profile first if this browser is not signed in.</p>
         <button type="button" className={styles.replay} onClick={replay} disabled={busy}>
           {busy ? 'Resetting…' : 'Play the first check-in again'}
         </button>
       </aside>
-      <CheckInForm key={run} venueSlug={venueSlug} presenceToken={token} initialAimsId={aimsId} />
+      <CheckInForm key={run} venueSlug={venueSlug} presenceToken={token} />
     </div>
   );
 }

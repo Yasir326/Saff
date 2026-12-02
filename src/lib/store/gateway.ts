@@ -40,6 +40,31 @@ export const activeMembershipAt = (memberId: string, atIso: string) =>
     ? Promise.resolve(memory.activeMembershipAt(memberId, atIso))
     : sql.activeMembershipAt(memberId, atIso);
 
+export async function createSaffProfile(input: Parameters<typeof sql.createSaffProfile>[0]) {
+  if (!isSyntheticMode()) return sql.createSaffProfile(input);
+  return memory.createSaffProfile(input);
+}
+
+export async function getSaffProfile(memberId: string, atIso?: string) {
+  if (!isSyntheticMode()) return sql.getSaffProfile(memberId, atIso);
+  return memory.getSaffProfile(memberId, atIso);
+}
+
+export async function recoverSaffProfile(input: Parameters<typeof sql.recoverSaffProfile>[0]) {
+  if (!isSyntheticMode()) return sql.recoverSaffProfile(input);
+  return memory.recoverSaffProfile(input);
+}
+
+export async function rotateRecoveryCode(input: Parameters<typeof sql.rotateRecoveryCode>[0]) {
+  if (!isSyntheticMode()) return sql.rotateRecoveryCode(input);
+  return memory.rotateRecoveryCode(input);
+}
+
+export async function changeQiadatMembership(memberId: string, newQiadat: string) {
+  if (!isSyntheticMode()) return sql.changeQiadatMembership(memberId, newQiadat);
+  return memory.changeQiadatMembership(memberId, newQiadat);
+}
+
 export const getVenueBySlug = (slug: string) =>
   isSyntheticMode() ? Promise.resolve(memory.getVenueBySlug(slug)) : sql.getVenueBySlug(slug);
 
@@ -257,6 +282,7 @@ export async function upsertActivityAttendance(memberId: string, sessionId: stri
     memberId,
     sessionId,
     qiadat: '',
+    cohort: null,
     salatOccurrenceId: null,
     checkInGroup: sessionId,
   });
@@ -372,6 +398,7 @@ export async function staffRole(userId: string) {
 export async function activeRoster() {
   if (!isSyntheticMode()) return sql.activeRoster();
   return memory.getStore().members.flatMap((member) => {
+    if (!member.aimsDigestHex) return [];
     const membership = memory.getStore().memberships.find((item) => item.memberId === member.id && item.effectiveTo === null);
     return membership ? [{ digest: member.aimsDigestHex, qiadat: membership.qiadat }] : [];
   });
@@ -467,7 +494,9 @@ export async function applyStagedRoster(input: {
   }
   const store = memory.getStore();
   const now = new Date().toISOString();
-  const digestToMember = new Map(store.members.map((member) => [member.aimsDigestHex, member]));
+  const digestToMember = new Map(
+    store.members.filter((member) => member.aimsDigestHex).map((member) => [member.aimsDigestHex as string, member]),
+  );
   let added = 0;
   let transferred = 0;
   let deactivated = 0;
@@ -476,7 +505,16 @@ export async function applyStagedRoster(input: {
     seen.add(record.digest);
     let member = digestToMember.get(record.digest);
     if (!member) {
-      member = { id: randomUUID(), aimsDigestHex: record.digest, keyVersion: record.version, createdAt: now };
+      member = {
+        id: randomUUID(),
+        cohort: null,
+        registrationSource: 'legacy_aims',
+        createdAt: now,
+        registrationDisabledAt: null,
+        guardianAttestedAt: null,
+        aimsDigestHex: record.digest,
+        keyVersion: record.version,
+      };
       store.members.push(member);
       store.preferences.push({ memberId: member.id, celebrationsEnabled: true });
       digestToMember.set(record.digest, member);
@@ -495,7 +533,7 @@ export async function applyStagedRoster(input: {
     }
   }
   for (const member of store.members) {
-    if (seen.has(member.aimsDigestHex)) continue;
+    if (!member.aimsDigestHex || seen.has(member.aimsDigestHex)) continue;
     const membership = store.memberships.find((item) => item.memberId === member.id && item.effectiveTo === null);
     if (!membership) continue;
     membership.effectiveTo = now;
@@ -523,7 +561,14 @@ export async function findExactRelease(period: string, start: string, end: strin
   if (!isSyntheticMode()) return sql.findExactRelease(period, start, end, prayer);
   return memory
     .getStore()
-    .releases.filter((release) => release.period === period && release.startDate === start && release.endDate === end && release.prayerFilter === prayer)
+    .releases.filter(
+      (release) =>
+        release.period === period &&
+        release.startDate === start &&
+        release.endDate === end &&
+        release.prayerFilter === prayer &&
+        release.definitionVersion === 2,
+    )
     .sort((a, b) => b.revision - a.revision || b.approvedAt.localeCompare(a.approvedAt))[0];
 }
 
@@ -535,21 +580,30 @@ export async function releaseRows(releaseId: string) {
 export async function reportSource() {
   if (!isSyntheticMode()) return sql.reportSource();
   const store = memory.getStore();
+  const registered = new Set(
+    store.members
+      .filter((member) => member.registrationSource === 'self_registered' && !member.registrationDisabledAt)
+      .map((member) => member.id),
+  );
   return {
-    memberships: store.memberships.map((item) => ({
-      memberId: item.memberId,
-      qiadat: item.qiadat,
-      effectiveFrom: item.effectiveFrom,
-      effectiveTo: item.effectiveTo,
-    })),
+    memberships: store.memberships
+      .filter((item) => registered.has(item.memberId))
+      .map((item) => ({
+        memberId: item.memberId,
+        qiadat: item.qiadat,
+        effectiveFrom: item.effectiveFrom,
+        effectiveTo: item.effectiveTo,
+        cohort: store.members.find((member) => member.id === item.memberId)?.cohort ?? null,
+      })),
     attendance: store.attendance
-      .filter((item) => item.status === 'present' && item.salatOccurrenceId)
+      .filter((item) => item.status === 'present' && item.salatOccurrenceId && registered.has(item.memberId))
       .flatMap((item) => {
         const occurrence = store.salatOccurrences.find((row) => row.id === item.salatOccurrenceId);
         if (!occurrence) return [];
         return [{
           memberId: item.memberId,
           qiadat: item.qiadat,
+          cohort: item.cohort,
           status: 'present' as const,
           salatOccurrenceId: item.salatOccurrenceId as string,
           prayerDate: occurrence.prayerDate,

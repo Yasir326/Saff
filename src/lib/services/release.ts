@@ -25,7 +25,7 @@ export async function getLeaderboard(period: PeriodKind, anchor: string, prayer:
       prayer,
       releaseVersion: null,
       asOf: null,
-      definitionVersion: 1,
+      definitionVersion: 2,
       stale: false,
       rows: QIADATS.map((q) => ({
         qiadat: q.slug,
@@ -132,7 +132,7 @@ export async function buildAndApproveRelease(input: {
     endDate: end,
     prayerFilter,
     asOf,
-    definitionVersion: 1,
+    definitionVersion: 2,
     revision: 1,
     approvedAt: asOf,
   };

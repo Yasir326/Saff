@@ -13,14 +13,19 @@ import {
   type EnrolmentToken,
   type Member,
   type MemberBadge,
+  type MemberCohort,
   type MemberDevice,
   type Membership,
   type PrayerSlot as StoredSlot,
   type Release,
   type ReleaseRow,
+  type CreateSaffProfileInput,
   type RosterSyncRun,
+  type SaffProfile,
   type Venue,
 } from './types';
+
+export type { CreateSaffProfileInput };
 
 type Queryable = {
   query: (text: string, params?: unknown[]) => Promise<QueryResult>;
@@ -101,6 +106,7 @@ function mapAttendance(row: Record<string, unknown>): Attendance {
     memberId: String(row.member_id),
     sessionId: String(row.session_id),
     qiadat: String(row.qiadat),
+    cohort: row.cohort == null ? null : (String(row.cohort) as MemberCohort),
     salatOccurrenceId: row.salat_occurrence_id ? String(row.salat_occurrence_id) : null,
     status: row.status as Attendance['status'],
     checkedInAt: instant(row.checked_in_at),
@@ -108,20 +114,146 @@ function mapAttendance(row: Record<string, unknown>): Attendance {
   };
 }
 
+function mapMember(row: Record<string, unknown>): Member {
+  return {
+    id: String(row.id),
+    cohort: row.cohort == null ? null : (String(row.cohort) as MemberCohort),
+    registrationSource: (row.registration_source as Member['registrationSource']) ?? 'legacy_aims',
+    createdAt: instant(row.created_at),
+    registrationDisabledAt: row.registration_disabled_at ? instant(row.registration_disabled_at) : null,
+    guardianAttestedAt: row.guardian_attested_at ? instant(row.guardian_attested_at) : null,
+    aimsDigestHex: row.digest == null ? null : String(row.digest),
+    keyVersion: row.key_version == null ? null : Number(row.key_version),
+  };
+}
+
 export async function findMemberByDigest(digestHex: string, keyVersion: number): Promise<Member | undefined> {
   const result = await db().query(
-    `SELECT id, encode(aims_digest, 'hex') AS digest, key_version, created_at
+    `SELECT id, encode(aims_digest, 'hex') AS digest, key_version, created_at,
+            cohort, registration_source, registration_disabled_at, guardian_attested_at
      FROM saff_private.members WHERE aims_digest = decode($1, 'hex') AND key_version = $2`,
     [digestHex, keyVersion],
   );
   const row = result.rows[0];
   if (!row) return undefined;
+  return mapMember(row);
+}
+
+export async function createSaffProfile(input: CreateSaffProfileInput): Promise<string> {
+  return withTransaction(async () => {
+    const created = await db().query(
+      `INSERT INTO saff_private.members
+         (registration_source, cohort, guardian_attested_at)
+       VALUES ('self_registered', $1, CASE WHEN $2 THEN now() END)
+       RETURNING id`,
+      [input.cohort, input.guardianAttested],
+    );
+    const memberId = String(created.rows[0].id);
+
+    await db().query(
+      `INSERT INTO saff_private.memberships
+         (member_id, qiadat, effective_from)
+       VALUES ($1, $2, now())`,
+      [memberId, input.qiadat],
+    );
+    await db().query(`INSERT INTO saff_private.member_preferences(member_id) VALUES ($1)`, [memberId]);
+    await createDevice(memberId, input.sessionTokenHashHex, input.sessionExpiresAt);
+    await db().query(
+      `INSERT INTO saff_private.profile_recovery_codes
+         (member_id, token_hash, expires_at)
+       VALUES ($1, decode($2, 'hex'), $3)`,
+      [memberId, input.recoveryTokenHashHex, input.recoveryExpiresAt.toISOString()],
+    );
+    return memberId;
+  });
+}
+
+export async function getSaffProfile(memberId: string, atIso = new Date().toISOString()): Promise<SaffProfile | null> {
+  const result = await db().query(
+    `SELECT m.id, m.cohort, m.registration_source, m.registration_disabled_at, ms.qiadat
+     FROM saff_private.members m
+     JOIN saff_private.memberships ms
+       ON ms.member_id = m.id
+      AND ms.effective_from <= $2
+      AND (ms.effective_to IS NULL OR ms.effective_to > $2)
+     WHERE m.id = $1
+       AND m.registration_source = 'self_registered'
+       AND m.registration_disabled_at IS NULL
+       AND m.cohort IS NOT NULL
+     LIMIT 1`,
+    [memberId, atIso],
+  );
+  const row = result.rows[0];
+  if (!row) return null;
   return {
-    id: String(row.id),
-    aimsDigestHex: String(row.digest),
-    keyVersion: Number(row.key_version),
-    createdAt: instant(row.created_at),
+    memberId: String(row.id),
+    qiadat: String(row.qiadat),
+    cohort: String(row.cohort) as MemberCohort,
   };
+}
+
+export async function recoverSaffProfile(input: {
+  submittedHashHex: string;
+  newRecoveryHashHex: string;
+  newRecoveryExpiresAt: Date;
+  newSessionHashHex: string;
+  newSessionExpiresAt: Date;
+}): Promise<string | null> {
+  return withTransaction(async () => {
+    const recovered = await db().query(
+      `UPDATE saff_private.profile_recovery_codes
+       SET token_hash = decode($2, 'hex'), rotated_at = now(),
+           last_recovered_at = now(), expires_at = $3
+       WHERE token_hash = decode($1, 'hex') AND expires_at > now()
+       RETURNING member_id`,
+      [input.submittedHashHex, input.newRecoveryHashHex, input.newRecoveryExpiresAt.toISOString()],
+    );
+    if (!recovered.rows[0]) return null;
+    const memberId = String(recovered.rows[0].member_id);
+    const profile = await getSaffProfile(memberId);
+    if (!profile) return null;
+    await db().query(
+      `UPDATE saff_private.member_devices SET revoked_at = now()
+       WHERE member_id = $1 AND revoked_at IS NULL`,
+      [memberId],
+    );
+    await createDevice(memberId, input.newSessionHashHex, input.newSessionExpiresAt);
+    return memberId;
+  });
+}
+
+export async function rotateRecoveryCode(input: {
+  memberId: string;
+  newRecoveryHashHex: string;
+  newRecoveryExpiresAt: Date;
+}): Promise<boolean> {
+  const result = await db().query(
+    `UPDATE saff_private.profile_recovery_codes
+     SET token_hash = decode($2, 'hex'), rotated_at = now(), expires_at = $3
+     WHERE member_id = $1
+     RETURNING member_id`,
+    [input.memberId, input.newRecoveryHashHex, input.newRecoveryExpiresAt.toISOString()],
+  );
+  return Boolean(result.rows[0]);
+}
+
+/** Close current membership and open a new Qiadat at the same instant (preserves exclusion constraint). */
+export async function changeQiadatMembership(memberId: string, newQiadat: string): Promise<boolean> {
+  return withTransaction(async () => {
+    const nowIso = new Date().toISOString();
+    const current = await activeMembershipAt(memberId, nowIso);
+    if (!current || current.qiadat === newQiadat) return false;
+    await db().query(
+      `UPDATE saff_private.memberships SET effective_to = $2 WHERE id = $1 AND effective_to IS NULL`,
+      [current.id, nowIso],
+    );
+    await db().query(
+      `INSERT INTO saff_private.memberships (member_id, qiadat, effective_from)
+       VALUES ($1, $2, $3)`,
+      [memberId, newQiadat, nowIso],
+    );
+    return true;
+  });
 }
 
 export async function activeMembershipAt(memberId: string, atIso: string): Promise<Membership | undefined> {
@@ -676,7 +808,7 @@ export async function recordSalatCredits(input: {
   for (const prayer of input.prayers) {
     const occurrenceId = await ensureOccurrence(input.date, prayer.prayer);
     const prior = await db().query(
-      `SELECT id, receipt, member_id, session_id, qiadat, salat_occurrence_id, status, checked_in_at, check_in_group
+      `SELECT id, receipt, member_id, session_id, qiadat, cohort, salat_occurrence_id, status, checked_in_at, check_in_group
        FROM saff_private.attendance WHERE member_id = $1 AND salat_occurrence_id = $2`,
       [input.memberId, occurrenceId],
     );
@@ -684,8 +816,10 @@ export async function recordSalatCredits(input: {
       existing.push(mapAttendance(prior.rows[0]));
       continue;
     }
-    const at = londonLocalToUtc(input.date, prayer.time).toISOString();
-    const membership = await activeMembershipAt(input.memberId, at);
+    // Membership is evaluated at the actual check-in instant (same rule as derive_attendance_identity).
+    // Prayer local time is still used only for session/occurrence scheduling.
+    const checkInInstant = new Date().toISOString();
+    const membership = await activeMembershipAt(input.memberId, checkInInstant);
     if (!membership) throw new Error('no_membership');
     const session =
       anchor && String(anchor.salat_occurrence_id) === occurrenceId && anchor.status === 'open'
@@ -697,7 +831,7 @@ export async function recordSalatCredits(input: {
         `INSERT INTO saff_private.attendance
           (member_id, session_id, qiadat, salat_occurrence_id, check_in_group, verification_method)
          VALUES ($1, $2, $3, $4, $5, $6)
-         RETURNING id, receipt, member_id, session_id, qiadat, salat_occurrence_id, status, checked_in_at, check_in_group`,
+         RETURNING id, receipt, member_id, session_id, qiadat, cohort, salat_occurrence_id, status, checked_in_at, check_in_group`,
         [input.memberId, session.id, membership.qiadat, occurrenceId, group, input.verificationMethod ?? 'self_reported'],
       );
       inserted.push(mapAttendance(created.rows[0]));
@@ -705,7 +839,7 @@ export async function recordSalatCredits(input: {
       const code = typeof error === 'object' && error && 'code' in error ? String(error.code) : '';
       if (code !== '23505') throw error;
       const again = await db().query(
-        `SELECT id, receipt, member_id, session_id, qiadat, salat_occurrence_id, status, checked_in_at, check_in_group
+        `SELECT id, receipt, member_id, session_id, qiadat, cohort, salat_occurrence_id, status, checked_in_at, check_in_group
          FROM saff_private.attendance WHERE member_id = $1 AND salat_occurrence_id = $2`,
         [input.memberId, occurrenceId],
       );
@@ -725,7 +859,7 @@ export async function upsertActivityAttendance(memberId: string, sessionId: stri
   if (!row || row.status !== 'open' || instant(row.opens_at) > nowIso || nowIso >= instant(row.closes_at)) {
     throw new Error('session_unavailable');
   }
-  const membership = await activeMembershipAt(memberId, instant(row.starts_at));
+  const membership = await activeMembershipAt(memberId, nowIso);
   if (!membership) throw new Error('no_membership');
   const created = await db().query(
     `INSERT INTO saff_private.attendance (member_id, session_id, qiadat, check_in_group)
@@ -1095,6 +1229,7 @@ export async function findExactRelease(period: string, start: string, end: strin
     `SELECT id, period, start_date, end_date, prayer_filter, as_of, definition_version, revision, approved_at
      FROM saff_release.releases
      WHERE period = $1 AND start_date = $2 AND end_date = $3 AND prayer_filter = $4
+       AND definition_version = 2
      ORDER BY revision DESC, approved_at DESC LIMIT 1`,
     [period, start, end, prayer],
   );
@@ -1132,14 +1267,22 @@ export async function releaseRows(releaseId: string): Promise<ReleaseRow[]> {
 }
 
 export async function reportSource() {
+  // Definition v2: registered opt-in Saff profiles only (not AIMS roster denominators).
   const memberships = await db().query(
-    `SELECT member_id, qiadat, effective_from, effective_to FROM saff_private.memberships`,
+    `SELECT ms.member_id, ms.qiadat, ms.effective_from, ms.effective_to, m.cohort
+     FROM saff_private.memberships ms
+     JOIN saff_private.members m ON m.id = ms.member_id
+     WHERE m.registration_source = 'self_registered'
+       AND m.registration_disabled_at IS NULL`,
   );
   const credits = await db().query(
-    `SELECT a.member_id, a.qiadat, a.status, o.prayer_date, o.prayer, a.salat_occurrence_id
+    `SELECT a.member_id, a.qiadat, a.cohort, a.status, o.prayer_date, o.prayer, a.salat_occurrence_id
      FROM saff_private.attendance a
      JOIN saff_private.salat_occurrences o ON o.id = a.salat_occurrence_id
-     WHERE a.status = 'present'`,
+     JOIN saff_private.members m ON m.id = a.member_id
+     WHERE a.status = 'present'
+       AND m.registration_source = 'self_registered'
+       AND m.registration_disabled_at IS NULL`,
   );
   return {
     memberships: memberships.rows.map((row) => ({
@@ -1147,10 +1290,12 @@ export async function reportSource() {
       qiadat: String(row.qiadat),
       effectiveFrom: instant(row.effective_from),
       effectiveTo: row.effective_to ? instant(row.effective_to) : null,
+      cohort: row.cohort == null ? null : String(row.cohort),
     })),
     attendance: credits.rows.map((row) => ({
       memberId: String(row.member_id),
       qiadat: String(row.qiadat),
+      cohort: row.cohort == null ? null : String(row.cohort),
       status: 'present' as const,
       salatOccurrenceId: String(row.salat_occurrence_id),
       prayerDate: dateText(row.prayer_date),

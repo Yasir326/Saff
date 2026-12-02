@@ -11,13 +11,14 @@ export function reportToCsv(report: AdminReport): string {
   const lines = [
     'Saff regional report',
     'Attendance is self-reported',
+    'Qiadat and cohort are self-selected',
     `Period,${report.period}`,
     `From,${report.start}`,
     `Until,${report.end}`,
     `Prayer,${report.prayer}`,
     `Qiadat,${report.qiadat}`,
     '',
-    'Qiadat,Eligible Khuddam,Unique participants,Salat recorded,Participation percent,Rank',
+    'Qiadat,Registered Saff profiles,Unique participants,Salat recorded,Registered-profile participation %,Rank',
   ];
   for (const row of report.qiadats) {
     lines.push(
@@ -55,14 +56,15 @@ export async function reportToXlsx(report: AdminReport): Promise<Buffer> {
     ['Prayer', report.prayer],
     ['Qiadat', report.qiadat],
     [],
-    ['Eligible Khuddam', cell(report.summary.eligible, report.summary.suppressed)],
+    ['Registered Saff profiles', cell(report.summary.eligible, report.summary.suppressed)],
     ['Unique participants', cell(report.summary.participants, report.summary.suppressed)],
     ['Salat recorded', cell(report.summary.credits, report.summary.suppressed)],
-    ['Participation percent', report.summary.suppressed || report.summary.rate == null ? 'Suppressed' : report.summary.rate],
+    ['Registered-profile participation %', report.summary.suppressed || report.summary.rate == null ? 'Suppressed' : report.summary.rate],
+    ['Note', 'Self-reported attendance. Qiadat and cohort are self-selected.'],
   ]);
 
   const qiadats = book.addWorksheet('Qiadat Breakdown');
-  qiadats.addRow(['Qiadat', 'Eligible Khuddam', 'Unique participants', 'Salat recorded', 'Participation percent', 'Rank']);
+  qiadats.addRow(['Qiadat', 'Registered Saff profiles', 'Unique participants', 'Salat recorded', 'Registered-profile participation %', 'Rank']);
   for (const row of report.qiadats) {
     qiadats.addRow([
       row.label,
@@ -89,7 +91,7 @@ export async function reportToXlsx(report: AdminReport): Promise<Buffer> {
   const info = book.addWorksheet('Report Information');
   info.addRows([
     ['Attendance verification', 'Self-reported'],
-    ['Personal data', 'This workbook contains Qiadat aggregates only. It has no names, AIMS IDs, or individual histories.'],
+    ['Personal data', 'This workbook contains Qiadat aggregates only. It has no names or individual histories.'],
     ['Suppression', 'A Qiadat figure is withheld when it is too small, empty, or complete, using the published privacy rules.'],
     ['Generated for', `${report.period} from ${report.start} until ${report.end}`],
   ]);

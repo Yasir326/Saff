@@ -17,8 +17,10 @@ import {
   type Release,
   type ReleaseRow,
   type RosterSyncRun,
+  type SaffProfile,
   type Session,
   type StoreState,
+  type CreateSaffProfileInput,
   type Venue,
 } from './types';
 
@@ -35,6 +37,7 @@ function emptyState(): StoreState {
     attendance: [],
     devices: [],
     enrolmentTokens: [],
+    recoveryCodes: [],
     badges: [],
     notifications: [],
     preferences: [],
@@ -74,9 +77,14 @@ function seed(state: StoreState) {
   for (const row of demoMembers) {
     const member: Member = {
       id: randomUUID(),
+      cohort: 'khadim',
+      registrationSource: 'self_registered',
+      createdAt: now.toISOString(),
+      registrationDisabledAt: null,
+      guardianAttestedAt: null,
+      // Digests retained only so transitional roster/digest tests still resolve in synthetic mode.
       aimsDigestHex: digestAimsHex(row.aims, secret, version),
       keyVersion: version,
-      createdAt: now.toISOString(),
     };
     state.members.push(member);
     state.memberships.push({
@@ -110,7 +118,7 @@ function seed(state: StoreState) {
     endDate: week.end,
     prayerFilter: 'all',
     asOf: now.toISOString(),
-    definitionVersion: 1,
+    definitionVersion: 2,
     revision: 1,
     approvedAt: now.toISOString(),
   };
@@ -236,6 +244,107 @@ export function findMemberByDigest(digestHex: string, keyVersion: number): Membe
   return getStore().members.find((m) => m.aimsDigestHex === digestHex && m.keyVersion === keyVersion);
 }
 
+export function createSaffProfile(input: CreateSaffProfileInput): string {
+  const store = getStore();
+  const now = new Date().toISOString();
+  const member: Member = {
+    id: randomUUID(),
+    cohort: input.cohort,
+    registrationSource: 'self_registered',
+    createdAt: now,
+    registrationDisabledAt: null,
+    guardianAttestedAt: input.guardianAttested ? now : null,
+    aimsDigestHex: null,
+    keyVersion: null,
+  };
+  store.members.push(member);
+  store.memberships.push({
+    id: randomUUID(),
+    memberId: member.id,
+    qiadat: input.qiadat,
+    effectiveFrom: now,
+    effectiveTo: null,
+  });
+  store.preferences.push({ memberId: member.id, celebrationsEnabled: true });
+  createDevice(member.id, input.sessionTokenHashHex, input.sessionExpiresAt);
+  store.recoveryCodes.push({
+    memberId: member.id,
+    tokenHashHex: input.recoveryTokenHashHex,
+    createdAt: now,
+    rotatedAt: null,
+    lastRecoveredAt: null,
+    expiresAt: input.recoveryExpiresAt.toISOString(),
+  });
+  return member.id;
+}
+
+export function getSaffProfile(memberId: string, atIso = new Date().toISOString()): SaffProfile | null {
+  const member = getStore().members.find(
+    (row) =>
+      row.id === memberId &&
+      row.registrationSource === 'self_registered' &&
+      !row.registrationDisabledAt &&
+      row.cohort,
+  );
+  if (!member || !member.cohort) return null;
+  const membership = activeMembershipAt(memberId, atIso);
+  if (!membership) return null;
+  return { memberId, qiadat: membership.qiadat, cohort: member.cohort };
+}
+
+export function recoverSaffProfile(input: {
+  submittedHashHex: string;
+  newRecoveryHashHex: string;
+  newRecoveryExpiresAt: Date;
+  newSessionHashHex: string;
+  newSessionExpiresAt: Date;
+}): string | null {
+  const store = getStore();
+  const now = new Date().toISOString();
+  const code = store.recoveryCodes.find(
+    (row) => row.tokenHashHex === input.submittedHashHex && row.expiresAt > now,
+  );
+  if (!code) return null;
+  if (!getSaffProfile(code.memberId)) return null;
+  code.tokenHashHex = input.newRecoveryHashHex;
+  code.rotatedAt = now;
+  code.lastRecoveredAt = now;
+  code.expiresAt = input.newRecoveryExpiresAt.toISOString();
+  for (const device of store.devices) {
+    if (device.memberId === code.memberId && !device.revokedAt) device.revokedAt = now;
+  }
+  createDevice(code.memberId, input.newSessionHashHex, input.newSessionExpiresAt);
+  return code.memberId;
+}
+
+export function rotateRecoveryCode(input: {
+  memberId: string;
+  newRecoveryHashHex: string;
+  newRecoveryExpiresAt: Date;
+}): boolean {
+  const code = getStore().recoveryCodes.find((row) => row.memberId === input.memberId);
+  if (!code) return false;
+  code.tokenHashHex = input.newRecoveryHashHex;
+  code.rotatedAt = new Date().toISOString();
+  code.expiresAt = input.newRecoveryExpiresAt.toISOString();
+  return true;
+}
+
+export function changeQiadatMembership(memberId: string, newQiadat: string): boolean {
+  const nowIso = new Date().toISOString();
+  const current = activeMembershipAt(memberId, nowIso);
+  if (!current || current.qiadat === newQiadat) return false;
+  current.effectiveTo = nowIso;
+  getStore().memberships.push({
+    id: randomUUID(),
+    memberId,
+    qiadat: newQiadat,
+    effectiveFrom: nowIso,
+    effectiveTo: null,
+  });
+  return true;
+}
+
 export function activeMembershipAt(memberId: string, atIso: string): Membership | undefined {
   return getStore().memberships.find(
     (m) =>
@@ -283,8 +392,9 @@ export function upsertAttendance(row: Omit<Attendance, 'id' | 'receipt' | 'check
   if (session.status !== 'open' || session.opensAt > nowIso || nowIso >= session.closesAt) {
     throw new Error('session_unavailable');
   }
-  const membership = activeMembershipAt(row.memberId, session.startsAt);
+  const membership = activeMembershipAt(row.memberId, nowIso);
   if (!membership) throw new Error('no_membership');
+  const member = getStore().members.find((item) => item.id === row.memberId);
 
   const occurrenceId = session.salatOccurrenceId;
   const existingBySession = store.attendance.find(
@@ -305,6 +415,7 @@ export function upsertAttendance(row: Omit<Attendance, 'id' | 'receipt' | 'check
     memberId: row.memberId,
     sessionId: row.sessionId,
     qiadat: membership.qiadat,
+    cohort: row.cohort ?? member?.cohort ?? null,
     salatOccurrenceId: occurrenceId,
     status: 'present',
     checkedInAt: nowIso,
@@ -382,9 +493,9 @@ export function recordSalatCredits(input: {
         existing.push(prior);
         continue;
       }
-      const at = londonLocalToUtc(input.date, prayer.time);
-      const membership = activeMembershipAt(input.memberId, at.toISOString());
+      const membership = activeMembershipAt(input.memberId, nowIso);
       if (!membership) throw new Error('no_membership');
+      const member = store.members.find((item) => item.id === input.memberId);
       const session = ensureSalatSession(input.venueId, occurrence.id, prayer.prayer, input.date, prayer.time);
       if (session.status !== 'open' || session.opensAt > nowIso || nowIso >= session.closesAt) {
         throw new Error('session_unavailable');
@@ -395,6 +506,7 @@ export function recordSalatCredits(input: {
         memberId: input.memberId,
         sessionId: session.id,
         qiadat: membership.qiadat,
+        cohort: member?.cohort ?? null,
         salatOccurrenceId: occurrence.id,
         status: 'present',
         checkedInAt: nowIso,
